@@ -1,0 +1,96 @@
+# X1 Syndicate
+
+Use a **Native Instruments TRAKTOR X1 MK3** with the **Syndicate** DJ app on
+Windows and macOS: every button, knob and encoder, LED feedback, and all five
+OLED screens.
+
+The app talks to the X1 directly over USB HID and to Syndicate over OSC, so no
+MIDI drivers or virtual ports are needed. It's a small native app (a few MB)
+written in Rust.
+
+## Setup
+
+1. **X1 in HID mode** (the normal mode, not MIDI mode).
+2. **Quit Native Instruments' hardware service.** While `NIHardwareAgent`
+   (macOS) or `NIHardwareService` (Windows) runs, the X1 screens stay dark.
+   The tray icon turns red and names it when it's running.
+3. **Syndicate → Settings → OSC:** turn OSC input on (port 9090), feedback on
+   (127.0.0.1:9096), and under **SUBSCRIPTIONS** enable every subscription.
+4. Download the latest release and start **X1 Syndicate**. It sits in the
+   system tray / menu bar:
+   - green: X1 and Syndicate connected
+   - orange: waiting for the X1 or for Syndicate feedback
+   - red: an NI service is blocking the screens
+
+   The menu has **Open settings folder**, **Start at login**, updates and
+   **Quit**.
+
+**Updates are automatic.** At startup the app installs a newer release by
+itself; while running it only offers **Update to … (restart)** in the menu, so
+a set is never interrupted. On Windows the app installs itself to
+`%LOCALAPPDATA%\X1 Syndicate\app` (with a Start Menu shortcut) so it can update
+without admin rights. Starting the app again closes the copy that's running.
+
+## Layout (each side controls its deck)
+
+| Control | Normal | With SHIFT |
+|---|---|---|
+| Knobs 1–4 | Volume, EQ high / mid / low (≡ on: Volume, Filter, Resonance, Width) | Trim, FX macro 1–3 |
+| Round buttons 1–4 | Headphone cue, FX, Mute, Solo | |
+| Top ← → | Skip beat back / forward | Browser columns left / right |
+| Browse encoder | Scroll list; push loads this deck | **Nudge** (jog-style phase bend); push enter / back |
+| Loop encoder | Loop length; push loop on/off | **Master BPM ±0.01** (±0.1 turned fast); push loop in |
+| Hot cues 1–4 | Hot cues 1–4 | Hot cues 5–8 |
+| Lower ← → | Pitch bend while held | Key down / up |
+| CUE / REV | Cue, Backspin | Slip cue |
+| PLAY / SYNC | Play/Pause, Sync | Tempo master |
+| ≡ | Toggle knobs between EQ and FILTER (lit = filter) | |
+
+### Beatmatching to external players (e.g. Denon SC6000)
+
+Leave Syndicate's decks on SYNC so they follow the master tempo. Read the BPM
+on the player, dial the same value with **SHIFT + loop encoder** (the centre
+screen shows the master BPM to two decimals), then line up the kicks with
+**SHIFT + browse encoder** (nudge) or the lower **← →** (pitch bend while
+held).
+
+Knobs use soft takeover: after switching EQ/FILTER or holding SHIFT, a knob
+only takes control once it passes the current value (an arrow on the screen
+shows where the knob is until then).
+
+Screens: top left/right show mixer channel 1/2, top centre the master BPM and
+beat, the middle screens deck 1/2 (title, BPM, key, remaining time, bar.beat,
+loop, progress).
+
+## Customising
+
+The mapping is a JSON file in the settings folder
+(`%APPDATA%\X1 Syndicate` or `~/Library/Application Support/X1 Syndicate`).
+Each control has a `type` (`trigger`, `momentary`, `toggle`, `step`, `value`,
+`hotcue`, `bend`, `absolute_step`, `nudge`, `layer_toggle`) and an OSC
+`address` from Syndicate's **OSC API** window; prefix a key with `shift+` for
+the SHIFT layer or `filter+` for the ≡ layer. Delete the file to get the
+defaults back. Restart the app after editing.
+
+## Building
+
+```
+cargo run -- --console --verbose     # run with the log in the terminal
+cargo test                           # also writes target/screens.pgm, a preview of all screens
+cargo build --release
+```
+
+Pushing to `main` builds the Windows and macOS (universal) apps with GitHub
+Actions; pushing a `v*` tag publishes them as a release.
+
+### Protocol notes
+
+- Input report `0x01`: 48 button bits, four 4-bit encoder counters, eight
+  12-bit knobs.
+- LED report `0x80`: 49 brightness bytes; LED slot = button number + 2
+  (SHIFT = slot 0), slots 36–48 are the side light strips.
+- Screens `0xE0`–`0xE4` (top left, top centre, top right, middle left, middle
+  right): four transfers per frame, header `x=0, y_page, 128, 2` (u16 LE)
+  plus 256 column bytes, bit 0 = top pixel, **0 = lit**.
+- Never write report `0xA0`; it can leave the screens scrambled until the X1
+  is replugged.

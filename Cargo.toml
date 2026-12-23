@@ -1,0 +1,31 @@
+[package]
+name = "x1-syndicate"
+version = "1.0.0"
+edition = "2021"
+description = "TRAKTOR X1 MK3 controller, LEDs and screens for the Syndicate DJ app"
+license = "MIT"
+
+[dependencies]
+hidapi = "2"
+rosc = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+embedded-graphics = "0.8"
+tray-icon = "0.19"
+tao = "0.30"
+ureq = { version = "2", features = ["json"] }
+log = "0.4"
+simplelog = "0.12"
+dirs = "5"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.52"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true

@@ -1,0 +1,80 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          sed -i.bak "0,/^version = .*/s//version = \"$v\"/" Cargo.toml 2>/dev/null || \
+            perl -0pi -e "s/^version = \"[^\"]*\"/version = \"$v\"/m" Cargo.toml
+          grep -m1 '^version' Cargo.toml
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --quiet
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo build --release
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target/release/x1-syndicate.exe "dist/X1 Syndicate.exe"
+          Compress-Archive -Path "dist/X1 Syndicate.exe" -DestinationPath X1-Syndicate-Windows.zip
+
+      - name: Build (macOS, universal)
+        if: runner.os == 'macOS'
+        run: |
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+          mkdir -p dist
+          lipo -create -output dist/x1-syndicate \
+            target/aarch64-apple-darwin/release/x1-syndicate \
+            target/x86_64-apple-darwin/release/x1-syndicate
+          version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          ./packaging/macos/bundle.sh dist/x1-syndicate "$version"
+          ditto -c -k --keepParent "dist/X1 Syndicate.app" X1-Syndicate-macOS.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: X1-Syndicate-${{ runner.os }}
+          path: X1-Syndicate-*.zip
+
+  release:
+    # publish whatever built, so a busy macOS runner never blocks the Windows release
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.build.result != 'cancelled'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: "*.zip"
+          fail_on_unmatched_files: false
