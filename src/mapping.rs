@@ -11,6 +11,7 @@
 //!   absolute_step  encoder moves an absolute value by `step` (`fast_step` when turned fast)
 //!   nudge          encoder click bends the tempo briefly (`direction`, then 0)
 //!   layer_toggle   press switches the knobs to keys prefixed "<layer>+" and back
+//!   match_bpm      press sets `address` (master BPM) to the external player's BPM
 //! Keys prefixed "shift+" apply while SHIFT is held, "filter+" while the MODE
 //! (≡) button's filter layer is on.
 
@@ -21,7 +22,7 @@ use log::info;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 const ROOT: &str = "/Syndicate";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -159,6 +160,8 @@ pub fn defaults() -> Mapping {
         put(format!("shift+{side}_sync"), Control::new("trigger", format!("{deck}/TempoMaster")));
     }
     put("mode".into(), Control { layer: Some("filter".into()), ..Control::new("layer_toggle", "") });
+    // SHIFT + ≡: set the master BPM to the SC6000's (StageLinQ)
+    put("shift+mode".into(), Control::new("match_bpm", format!("{ROOT}/Header/BPM")));
     Mapping {
         version: VERSION,
         osc: Osc { host: "127.0.0.1".into(), port: 9090, feedback_port: 9096 },

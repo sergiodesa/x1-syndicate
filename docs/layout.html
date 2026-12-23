@@ -206,8 +206,10 @@ function drawDevice(svg) {
 function drawLabels(svg, layer) {
   svg.querySelector("#labels")?.remove();
   const g = el("g", { id: "labels" });
-  g.append(el("text", { x: 380, y: -8, "text-anchor": "middle", class: "lbl" + (layer === "filter" ? " changed" : "") },
-    layer === "filter" ? "≡  Filter mode on: knobs 2–4 = filter · reso · width" : "≡  Switch knobs between EQ and FILTER"));
+  g.append(el("text", { x: 380, y: -8, "text-anchor": "middle", class: "lbl" + (layer !== "normal" ? " changed" : "") },
+    layer === "filter" ? "≡  Filter mode on: knobs 2–4 = filter · reso · width"
+    : layer === "shift" ? "≡  Match master BPM to the SC6000"
+    : "≡  Switch knobs between EQ and FILTER"));
   g.append(el("line", { x1: 380, y1: -2, x2: 380, y2: 33, class: "lead-line" }));
   for (const c of callouts) {
     const text = (layer === "shift" && c.shift) || c.normal;
@@ -234,7 +236,7 @@ const tables = [
     ["Round button 2", "FX chain on / off", "", ""],
     ["Round button 3", "Mute", "", ""],
     ["Round button 4", "Solo", "", ""],
-    ["≡", "Toggle EQ ⇄ FILTER (lit = filter)", "", ""],
+    ["≡", "Toggle EQ ⇄ FILTER (lit = filter)", "Match master BPM to the SC6000", ""],
   ]},
   { title: "Encoders and top row", rows: [
     ["Browse encoder", "Scroll the track list", "Nudge (jog-style)", ""],
@@ -253,7 +255,7 @@ const tables = [
   ]},
   { title: "Screens and lights", rows: [
     ["Top left / right", "Mixer CH1 / CH2: knob values, level meter, cue · mute · solo", "", ""],
-    ["Top centre", "Master BPM (2 decimals), beat dots, deck play / sync", "", ""],
+    ["Top centre", "Master BPM (2 decimals), beat dots, deck play / sync. With an SC6000 found: its BPM, the difference and a phase meter", "", ""],
     ["Middle left / right", "Deck 1 / 2: title, BPM, key, time left, bar.beat, loop, progress", "", ""],
     ["Hot cue lights", "Glow when the cue exists, bright while held", "", ""],
     ["PLAY / SYNC lights", "Follow the deck's play and sync state", "", ""],

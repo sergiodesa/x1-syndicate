@@ -17,6 +17,8 @@ ureq = { version = "2", features = ["json"] }
 log = "0.4"
 simplelog = "0.12"
 dirs = "5"
+socket2 = { version = "0.5", features = ["all"] }
+if-addrs = "0.13"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.52"

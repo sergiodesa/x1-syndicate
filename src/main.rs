@@ -7,6 +7,7 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod beatmatch;
 mod bridge;
 mod display;
 mod hardware;
@@ -14,6 +15,7 @@ mod mapping;
 mod paths;
 mod render;
 mod single;
+mod stagelinq;
 mod system;
 mod tray;
 mod updater;

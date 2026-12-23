@@ -7,6 +7,7 @@
 //!                     bar.beat, loop and progress
 
 use std::collections::{HashMap, HashSet};
+use std::time::Instant;
 
 use embedded_graphics::mono_font::iso_8859_1::{FONT_5X8, FONT_6X12, FONT_6X13_BOLD};
 use embedded_graphics::mono_font::{MonoFont, MonoTextStyle};
@@ -16,6 +17,7 @@ use embedded_graphics::primitives::{Circle, Line, PrimitiveStyle, Rectangle, Tri
 use embedded_graphics::text::{Alignment, Baseline, Text, TextStyleBuilder};
 use rosc::OscType;
 
+use crate::beatmatch::{self, Reference};
 use crate::display::{Displays, Frame, Screen, HEIGHT, WIDTH};
 use crate::mapping::Mapping;
 
@@ -35,6 +37,10 @@ pub struct View<'a> {
     pub layer: Option<&'a str>,
     pub knob_pos: &'a HashMap<&'static str, f64>,
     pub picked: &'a HashSet<(&'static str, String)>,
+    /// External player to beatmatch against (SC6000 over StageLinQ), if any.
+    pub reference: Option<&'a Reference>,
+    /// When each feedback address last arrived (for extrapolating positions).
+    pub received: &'a HashMap<String, Instant>,
 }
 
 // ── feedback helpers ─────────────────────────────────────────────────────────
@@ -273,6 +279,9 @@ fn mixer_screen(fb: &Feedback, mapping: &Mapping, view: &View, side: &str, d: u8
 }
 
 fn center_screen(fb: &Feedback, view: &View) -> Frame {
+    if let Some(reference) = view.reference {
+        return beatmatch_screen(fb, view, reference);
+    }
     let mut f = Frame::default();
     let bpm = num(fb, "/header/bpm", 0);
     text(&mut f, "MASTER BPM", SMALL, W / 2, 1, Alignment::Center);
@@ -295,6 +304,41 @@ fn center_screen(fb: &Feedback, view: &View) -> Frame {
     }
     if view.shift {
         badge(&mut f, W / 2 - 15, H - 11, "SHIFT", true);
+    }
+    f
+}
+
+/// Centre screen while an external player is found: both BPMs, their
+/// difference and a phase meter (marker right = Syndicate ahead).
+fn beatmatch_screen(fb: &Feedback, view: &View, reference: &Reference) -> Frame {
+    let mut f = Frame::default();
+    let bpm = num(fb, "/header/bpm", 0);
+    text(&mut f, "MASTER BPM", SMALL, 0, 1, Alignment::Left);
+    if view.shift {
+        badge(&mut f, W - 30, 0, "SHIFT", true);
+    }
+    big_text(&mut f, &format!("{bpm:.2}"), W / 2, 11, Alignment::Center);
+    let delta = bpm - reference.bpm;
+    let line = format!("{} {:.2}  {}{:.2}", reference.label, reference.bpm, if delta >= 0.0 { "+" } else { "-" }, delta.abs());
+    text(&mut f, &fit(&line, SMALL, W), SMALL, W / 2, 39, Alignment::Center);
+    // phase meter: +-half a beat across 120 px
+    let (x0, x1, y0, y1) = (4, W - 5, 50, 60);
+    rect(&mut f, x0, y0, x1, y1, false);
+    let mid = (x0 + x1) / 2;
+    match beatmatch::syndicate_phase(fb, view.received) {
+        Some((phase, _)) => {
+            let _ = Line::new(Point::new(mid, y0 - 2), Point::new(mid, y1 + 2))
+                .into_styled(PrimitiveStyle::with_stroke(ON, 1))
+                .draw(&mut f);
+            let offset = beatmatch::phase_offset(phase, reference.phase_now());
+            if offset.abs() < 0.02 {
+                rect(&mut f, mid - 6, y0 + 2, mid + 6, y1 - 2, true); // in phase
+            } else {
+                let x = mid + (offset * 2.0 * (x1 - x0 - 8) as f64 / 2.0) as i32;
+                rect(&mut f, x - 2, y0 + 2, x + 2, y1 - 2, true);
+            }
+        }
+        None => text(&mut f, "play a deck", SMALL, mid, y0 + 2, Alignment::Center),
     }
     f
 }
@@ -346,14 +390,17 @@ mod tests {
         let mapping = mapping::defaults();
         let knob_pos = HashMap::from([("r_knob3", 0.85)]);
         let picked = HashSet::new();
-        let eq = View { shift: false, layer: None, knob_pos: &knob_pos, picked: &picked };
-        let flt = View { shift: false, layer: Some("filter"), knob_pos: &knob_pos, picked: &picked };
+        let received = HashMap::new();
+        let eq = View { shift: false, layer: None, knob_pos: &knob_pos, picked: &picked, reference: None, received: &received };
+        let flt = View { shift: false, layer: Some("filter"), knob_pos: &knob_pos, picked: &picked, reference: None, received: &received };
+        let reference = Reference { label: "SC6000 D1".into(), bpm: 124.35, beat: 0.4, at: Instant::now() };
+        let synced = View { shift: true, layer: None, knob_pos: &knob_pos, picked: &picked, reference: Some(&reference), received: &received };
         let frames = [
             mixer_screen(&fb, &mapping, &eq, "l", 1),
             center_screen(&fb, &eq),
             mixer_screen(&fb, &mapping, &flt, "r", 2),
             deck_screen(&fb, 1),
-            deck_screen(&fb, 2),
+            beatmatch_screen(&fb, &synced, &reference),
         ];
         let (cols, gap) = (3, 4);
         let (w, h) = (cols * (W + gap) + gap, 2 * (H + gap) + gap);

@@ -60,15 +60,26 @@ An interactive version with a layer switch is in [`docs/layout.html`](docs/layou
 | Lower ← → | Pitch bend while held | Key down / up |
 | CUE / REV | Cue, Backspin | Slip cue |
 | PLAY / SYNC | Play/Pause, Sync | Tempo master |
-| ≡ | Toggle knobs between EQ and FILTER (lit = filter) | |
+| ≡ | Toggle knobs between EQ and FILTER (lit = filter) | Match master BPM to the SC6000 |
 
-### Beatmatching to external players (e.g. Denon SC6000)
+### Beatmatching to Denon SC6000s (StageLinQ)
 
-Leave Syndicate's decks on SYNC so they follow the master tempo. Read the BPM
-on the player, dial the same value with **SHIFT + loop encoder** (the centre
-screen shows the master BPM to two decimals), then line up the kicks with
-**SHIFT + browse encoder** (nudge) or the lower **← →** (pitch bend while
-held).
+The app finds Denon / Engine DJ players (SC6000, Prime…) on the local network
+over StageLinQ and reads their BPM and live beat position; the tray menu shows
+how many it found. The computer must be on the players' network: plug it into
+the players' switch (Wi-Fi may or may not carry StageLinQ).
+
+While a player deck is playing, the top centre screen shows its BPM next to
+Syndicate's master BPM, the difference, and a **phase meter** (marker right of
+centre = Syndicate ahead, a filled block = in phase). It follows the player's
+sync-master deck, or else the first playing deck.
+
+Leave Syndicate's decks on SYNC so they follow the master tempo, then:
+
+1. **SHIFT + ≡** sets Syndicate's master BPM to the player's exact BPM (or dial
+   it with **SHIFT + loop encoder**, ±0.01).
+2. Line up the beat with **SHIFT + browse encoder** (nudge) or the lower
+   **← →** (pitch bend while held), watching the phase meter.
 
 Knobs use soft takeover: after switching EQ/FILTER or holding SHIFT, a knob
 only takes control once it passes the current value (an arrow on the screen

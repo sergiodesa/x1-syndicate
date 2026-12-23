@@ -108,6 +108,7 @@ pub fn run(service: Arc<Service>, quit_requested: Arc<AtomicBool>) {
     });
 
     let status_item = MenuItem::new("Starting…", false, None);
+    let players_item = MenuItem::new("Players: searching…", false, None);
     let open_item = MenuItem::new("Open settings folder", true, None);
     let login_item = CheckMenuItem::new("Start at login", true, system::autostart_enabled(), None);
     let update_item = MenuItem::new("Check for updates", updater::enabled(), None);
@@ -116,6 +117,7 @@ pub fn run(service: Arc<Service>, quit_requested: Arc<AtomicBool>) {
     let menu = Menu::new();
     let _ = menu.append_items(&[
         &status_item,
+        &players_item,
         &PredefinedMenuItem::separator(),
         &open_item,
         &login_item,
@@ -166,6 +168,11 @@ pub fn run(service: Arc<Service>, quit_requested: Arc<AtomicBool>) {
                     let _ = t.set_tooltip(Some(format!("{APP_NAME}: {text}")));
                 }
                 login_item.set_checked(system::autostart_enabled());
+                players_item.set_text(match service.players.count() {
+                    0 => "Players (StageLinQ): none found".to_string(),
+                    1 => "Players (StageLinQ): 1 found".to_string(),
+                    n => format!("Players (StageLinQ): {n} found"),
+                });
                 if updater::enabled() && last_check.is_none_or(|t| t.elapsed() > UPDATE_CHECK) {
                     last_check = Some(Instant::now());
                     check_updates(&checking, &update);

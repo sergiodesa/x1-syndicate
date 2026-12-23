@@ -13,10 +13,12 @@ use log::{debug, error, info, warn};
 use rosc::{OscMessage, OscPacket, OscType};
 use serde_json::Value;
 
+use crate::beatmatch::Reference;
 use crate::display::Displays;
 use crate::hardware::{self, Event, Output};
 use crate::mapping::{self, Control, Mapping};
 use crate::render::{self, as_f64, Feedback, View};
+use crate::stagelinq::{self, Players};
 
 const LED_ON: u8 = 127;
 const LED_CUE: u8 = 40;
@@ -65,6 +67,8 @@ struct Bridge {
     out: Arc<Output>,
     displays: Displays,
     feedback: Mutex<Feedback>,
+    received: Mutex<HashMap<String, Instant>>, // when each feedback address last arrived
+    reference: Arc<Mutex<Option<Reference>>>,  // external player (StageLinQ), if found
     ui: Mutex<Ui>,
     led_for: HashMap<String, Vec<String>>, // lower-case feedback address -> buttons
     status: Arc<Status>,
@@ -193,6 +197,16 @@ impl Bridge {
                     }
                 });
             }
+            ("match_bpm", Event::Button(_, true)) => {
+                let found = self.reference.lock().unwrap().as_ref().map(|r| r.bpm);
+                if let Some(bpm) = found {
+                    let bpm = (bpm * 100.0).round() / 100.0;
+                    ui.state.insert(addr.to_string(), bpm);
+                    ui.sent_at.insert(addr.to_string(), Instant::now());
+                    self.send(addr, vec![OscType::Float(bpm as f32)]);
+                    info!("matched master BPM to {bpm:.2}");
+                }
+            }
             ("value", Event::Knob(_, value)) => {
                 if self.knob_takes_over(&mut ui, name, addr, *value) {
                     self.send(addr, vec![OscType::Float(*value as f32)]);
@@ -249,6 +263,7 @@ impl Bridge {
             }
             fb.insert(key.clone(), msg.args);
         }
+        self.received.lock().unwrap().insert(key.clone(), Instant::now());
         let (Some(v), Some(buttons)) = (value, self.led_for.get(&key)) else { return };
         let on = v > 0.0;
         let mut ui = self.ui.lock().unwrap();
@@ -300,7 +315,16 @@ impl Bridge {
         while !self.stop.load(Ordering::Relaxed) {
             {
                 let ui = self.ui.lock().unwrap();
-                let view = View { shift: ui.shift, layer: ui.layer.as_deref(), knob_pos: &ui.knob_pos, picked: &ui.picked };
+                let reference = self.reference.lock().unwrap().clone();
+                let received = self.received.lock().unwrap().clone();
+                let view = View {
+                    shift: ui.shift,
+                    layer: ui.layer.as_deref(),
+                    knob_pos: &ui.knob_pos,
+                    picked: &ui.picked,
+                    reference: reference.as_ref(),
+                    received: &received,
+                };
                 let fb = self.feedback.lock().unwrap();
                 render::draw_all(&self.displays, &fb, &self.mapping, &view);
                 drop(fb);
@@ -312,7 +336,12 @@ impl Bridge {
 }
 
 /// Run one bridge until `stop` is set or the X1 goes away.
-fn run_bridge(mapping: Mapping, status: Arc<Status>, stop: &Arc<AtomicBool>) -> Result<(), String> {
+fn run_bridge(
+    mapping: Mapping,
+    status: Arc<Status>,
+    reference: Arc<Mutex<Option<Reference>>>,
+    stop: &Arc<AtomicBool>,
+) -> Result<(), String> {
     let (mut input, out) = hardware::open()?;
     let out = Arc::new(out);
     let target: SocketAddr = format!("{}:{}", mapping.osc.host, mapping.osc.port).parse().map_err(|e| format!("{e}"))?;
@@ -335,6 +364,8 @@ fn run_bridge(mapping: Mapping, status: Arc<Status>, stop: &Arc<AtomicBool>) -> 
         target,
         out: out.clone(),
         feedback: Mutex::new(Feedback::new()),
+        received: Mutex::new(HashMap::new()),
+        reference,
         ui: Mutex::new(Ui::default()),
         led_for,
         status: status.clone(),
@@ -382,6 +413,10 @@ fn run_bridge(mapping: Mapping, status: Arc<Status>, stop: &Arc<AtomicBool>) -> 
 /// unplugged or not there yet.
 pub struct Service {
     pub status: Arc<Status>,
+    /// The external player to beatmatch against, filled in by the StageLinQ listener.
+    pub reference: Arc<Mutex<Option<Reference>>>,
+    /// Denon / Engine DJ players found on the network.
+    pub players: Arc<Players>,
     stop: Arc<AtomicBool>,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
@@ -390,16 +425,19 @@ impl Service {
     pub fn start(mapping_path: PathBuf) -> Arc<Service> {
         let service = Arc::new(Service {
             status: Arc::new(Status::default()),
+            reference: Arc::new(Mutex::new(None)),
+            players: Arc::new(Players::default()),
             stop: Arc::new(AtomicBool::new(false)),
             thread: Mutex::new(None),
         });
+        stagelinq::start(service.players.clone(), service.reference.clone(), service.stop.clone());
         let s = service.clone();
         let handle = thread::Builder::new()
             .name("bridge".into())
             .spawn(move || {
                 while !s.stop.load(Ordering::Relaxed) {
                     let mapping = mapping::load(&mapping_path);
-                    match run_bridge(mapping, s.status.clone(), &s.stop) {
+                    match run_bridge(mapping, s.status.clone(), s.reference.clone(), &s.stop) {
                         Ok(()) => s.status.error.lock().unwrap().clear(),
                         Err(e) => {
                             let mut last = s.status.error.lock().unwrap();
