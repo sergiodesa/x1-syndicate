@@ -62,6 +62,15 @@ An interactive version with a layer switch is in [`docs/layout.html`](docs/layou
 | PLAY / SYNC | Play/Pause, Sync | Tempo master |
 | ≡ | Toggle knobs between EQ and FILTER (lit = filter) | Match master BPM to the SC6000 |
 
+### Two X1s (decks 1–4)
+
+Connect a second X1 MK3 and it controls **decks 3/4** and mixer channels 3/4
+with the same layout (turn on 4 decks in Syndicate). When a unit connects its
+screens show **DECKS 1 / 2** or **DECKS 3 / 4** for two seconds. Each unit is
+remembered by its serial number, so it keeps its decks after replugging; use
+**Swap X1 decks** in the tray menu to swap them. Both centre screens show the
+master BPM and the SC6000 phase meter.
+
 ### Beatmatching to Denon SC6000s (StageLinQ)
 
 The app finds Denon / Engine DJ players (SC6000, Prime…) on the local network

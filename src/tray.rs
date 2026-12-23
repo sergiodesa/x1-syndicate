@@ -74,13 +74,15 @@ fn describe(service: &Service) -> (Level, String) {
         return (Level::Error, format!("Quit {ni} - it keeps the X1 screens dark"));
     }
     let s = &service.status;
-    if !s.x1_connected.load(Ordering::Relaxed) {
-        return (Level::Waiting, "Waiting for X1 MK3 (HID mode)".into());
-    }
+    let x1 = match service.unit_count() {
+        0 => return (Level::Waiting, "Waiting for X1 MK3 (HID mode)".into()),
+        1 => "X1 connected",
+        _ => "2 X1 connected",
+    };
     if !s.syndicate_connected() {
-        return (Level::Waiting, "X1 connected - no feedback from Syndicate (OSC on?)".into());
+        return (Level::Waiting, format!("{x1} - no feedback from Syndicate (OSC on?)"));
     }
-    (Level::Ok, "X1 connected - Syndicate connected".into())
+    (Level::Ok, format!("{x1} - Syndicate connected"))
 }
 
 enum UserEvent {
@@ -109,6 +111,7 @@ pub fn run(service: Arc<Service>, quit_requested: Arc<AtomicBool>) {
 
     let status_item = MenuItem::new("Starting…", false, None);
     let players_item = MenuItem::new("Players: searching…", false, None);
+    let swap_item = MenuItem::new("Swap X1 decks (1/2 ⇄ 3/4)", false, None);
     let open_item = MenuItem::new("Open settings folder", true, None);
     let login_item = CheckMenuItem::new("Start at login", true, system::autostart_enabled(), None);
     let update_item = MenuItem::new("Check for updates", updater::enabled(), None);
@@ -119,6 +122,7 @@ pub fn run(service: Arc<Service>, quit_requested: Arc<AtomicBool>) {
         &status_item,
         &players_item,
         &PredefinedMenuItem::separator(),
+        &swap_item,
         &open_item,
         &login_item,
         &PredefinedMenuItem::separator(),
@@ -168,6 +172,7 @@ pub fn run(service: Arc<Service>, quit_requested: Arc<AtomicBool>) {
                     let _ = t.set_tooltip(Some(format!("{APP_NAME}: {text}")));
                 }
                 login_item.set_checked(system::autostart_enabled());
+                swap_item.set_enabled(service.unit_count() == 2);
                 players_item.set_text(match service.players.count() {
                     0 => "Players (StageLinQ): none found".to_string(),
                     1 => "Players (StageLinQ): 1 found".to_string(),
@@ -184,7 +189,9 @@ pub fn run(service: Arc<Service>, quit_requested: Arc<AtomicBool>) {
                 }
             }
             Event::UserEvent(UserEvent::Menu(e)) => {
-                if e.id == open_item.id() {
+                if e.id == swap_item.id() {
+                    service.swap_units();
+                } else if e.id == open_item.id() {
                     system::open_folder(&paths::config_dir());
                 } else if e.id == login_item.id() {
                     system::set_autostart(!system::autostart_enabled(), &system::exe_path());

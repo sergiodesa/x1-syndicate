@@ -146,12 +146,23 @@ fn fmt_time(seconds: f64) -> String {
 }
 
 // ── screens ──────────────────────────────────────────────────────────────────
-pub fn draw_all(displays: &Displays, fb: &Feedback, mapping: &Mapping, view: &View) {
-    displays.show(Screen::LeftLoop, deck_screen(fb, 1));
-    displays.show(Screen::RightLoop, deck_screen(fb, 2));
-    displays.show(Screen::LeftFx, mixer_screen(fb, mapping, view, "l", 1));
-    displays.show(Screen::RightFx, mixer_screen(fb, mapping, view, "r", 2));
-    displays.show(Screen::Center, center_screen(fb, view));
+/// Draw every screen for an X1 controlling `decks` ([1, 2] or [3, 4]).
+pub fn draw_all(displays: &Displays, fb: &Feedback, mapping: &Mapping, view: &View, decks: [u8; 2]) {
+    displays.show(Screen::LeftLoop, deck_screen(fb, decks[0]));
+    displays.show(Screen::RightLoop, deck_screen(fb, decks[1]));
+    displays.show(Screen::LeftFx, mixer_screen(fb, mapping, view, "l", decks[0]));
+    displays.show(Screen::RightFx, mixer_screen(fb, mapping, view, "r", decks[1]));
+    displays.show(Screen::Center, center_screen(fb, view, decks));
+}
+
+/// Shown for a moment when an X1 connects, so you can tell the units apart.
+pub fn identify(displays: &Displays, decks: [u8; 2]) {
+    for screen in Screen::ALL {
+        let mut f = Frame::default();
+        text(&mut f, "DECKS", SMALL, W / 2, 8, Alignment::Center);
+        big_text(&mut f, &format!("{} / {}", decks[0], decks[1]), W / 2, 22, Alignment::Center);
+        displays.show(screen, f);
+    }
 }
 
 fn deck_screen(fb: &Feedback, d: u8) -> Frame {
@@ -278,7 +289,7 @@ fn mixer_screen(fb: &Feedback, mapping: &Mapping, view: &View, side: &str, d: u8
     f
 }
 
-fn center_screen(fb: &Feedback, view: &View) -> Frame {
+fn center_screen(fb: &Feedback, view: &View, decks: [u8; 2]) -> Frame {
     if let Some(reference) = view.reference {
         return beatmatch_screen(fb, view, reference);
     }
@@ -292,12 +303,12 @@ fn center_screen(fb: &Feedback, view: &View) -> Frame {
         let style = if i + 1 == beat { PrimitiveStyle::with_fill(ON) } else { PrimitiveStyle::with_stroke(ON, 1) };
         let _ = Circle::new(Point::new(42 + i * 12, 42), 8).into_styled(style).draw(&mut f);
     }
-    for (d, x, align) in [(1, 0, Alignment::Left), (2, W, Alignment::Right)] {
+    for (d, x, align) in [(decks[0], 0, Alignment::Left), (decks[1], W, Alignment::Right)] {
         let mut parts = vec![d.to_string(), if flag(fb, &format!("/deck/{d}/playing")) { ">".into() } else { "||".into() }];
         if flag(fb, &format!("/deck/{d}/sync")) {
             parts.push("SYNC".into());
         }
-        if d == 2 {
+        if d == decks[1] {
             parts.reverse();
         }
         text(&mut f, &parts.join(" "), SMALL, x, H - 9, align);
@@ -395,15 +406,33 @@ mod tests {
         let flt = View { shift: false, layer: Some("filter"), knob_pos: &knob_pos, picked: &picked, reference: None, received: &received };
         let reference = Reference { label: "SC6000 D1".into(), bpm: 124.35, beat: 0.4, at: Instant::now() };
         let synced = View { shift: true, layer: None, knob_pos: &knob_pos, picked: &picked, reference: Some(&reference), received: &received };
-        let frames = [
+        let frames = vec![
             mixer_screen(&fb, &mapping, &eq, "l", 1),
-            center_screen(&fb, &eq),
+            center_screen(&fb, &eq, [1, 2]),
             mixer_screen(&fb, &mapping, &flt, "r", 2),
             deck_screen(&fb, 1),
             beatmatch_screen(&fb, &synced, &reference),
         ];
+        // second X1: decks 3/4 and its start-up splash
+        let mut fb34 = Feedback::new();
+        for (k, v) in &fb {
+            fb34.insert(k.replace("/deck/1/", "/deck/3/").replace("/mixer/ch1/", "/mixer/ch3/"), v.clone());
+        }
+        let m34 = mapping::for_decks(&mapping, [3, 4]);
+        let mut splash = Displays::test_sink();
+        identify(&splash, [3, 4]);
+        let frames: Vec<Frame> = frames
+            .into_iter()
+            .chain([
+                mixer_screen(&fb34, &m34, &eq, "l", 3),
+                center_screen(&fb34, &eq, [3, 4]),
+                deck_screen(&fb34, 3),
+                splash.take(Screen::Center),
+            ])
+            .collect();
         let (cols, gap) = (3, 4);
-        let (w, h) = (cols * (W + gap) + gap, 2 * (H + gap) + gap);
+        let rows = (frames.len() as i32 + cols - 1) / cols;
+        let (w, h) = (cols * (W + gap) + gap, rows * (H + gap) + gap);
         let mut img = vec![60u8; (w * h) as usize];
         for (k, f) in frames.iter().enumerate() {
             let (ox, oy) = (gap + (k as i32 % cols) * (W + gap), gap + (k as i32 / cols) * (H + gap));

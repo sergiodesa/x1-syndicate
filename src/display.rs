@@ -127,7 +127,7 @@ struct Queue {
 /// thread, so drawing never blocks controller input.
 pub struct Displays {
     queue: Arc<(Mutex<Queue>, Condvar)>,
-    out: Arc<Output>,
+    out: Option<Arc<Output>>,
 }
 
 impl Displays {
@@ -135,7 +135,18 @@ impl Displays {
         let queue = Arc::new((Mutex::new(Queue { running: true, ..Default::default() }), Condvar::new()));
         let (q, o) = (queue.clone(), out.clone());
         thread::Builder::new().name("screens".into()).spawn(move || sender(q, o)).ok();
-        Displays { queue, out }
+        Displays { queue, out: Some(out) }
+    }
+
+    /// A Displays that only collects frames (for tests).
+    #[cfg(test)]
+    pub fn test_sink() -> Displays {
+        Displays { queue: Arc::new((Mutex::new(Queue::default()), Condvar::new())), out: None }
+    }
+
+    #[cfg(test)]
+    pub fn take(&mut self, screen: Screen) -> Frame {
+        self.queue.0.lock().unwrap().pending.remove(&screen).unwrap_or_default()
     }
 
     pub fn show(&self, screen: Screen, frame: Frame) {
@@ -156,10 +167,11 @@ impl Displays {
 
     /// Synchronously clear every screen (used when quitting).
     pub fn blank_now(&self) {
+        let Some(out) = &self.out else { return };
         let blank = Frame::default();
         for screen in Screen::ALL {
             for t in blank.transfers(screen.report_id()) {
-                let _ = self.out.write(&t);
+                let _ = out.write(&t);
                 thread::sleep(CHUNK_GAP);
             }
         }

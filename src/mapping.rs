@@ -169,6 +169,40 @@ pub fn defaults() -> Mapping {
     }
 }
 
+/// The mapping for an X1 controlling `decks` ([1, 2] or [3, 4]): the stored
+/// mapping is written for decks 1/2, so deck, mixer channel, filter and load
+/// addresses move up by two for the second unit.
+pub fn for_decks(mapping: &Mapping, decks: [u8; 2]) -> Mapping {
+    let offset = decks[0].saturating_sub(1);
+    if offset == 0 {
+        return mapping.clone();
+    }
+    let mut m = mapping.clone();
+    for ctl in m.controls.values_mut() {
+        ctl.address = shift_address(&ctl.address, offset);
+        ctl.feedback = ctl.feedback.as_deref().map(|f| shift_address(f, offset));
+    }
+    m
+}
+
+/// "/Syndicate/Deck/1/Play" -> "/Syndicate/Deck/3/Play" for offset 2; likewise
+/// Mixer/CH<n>, Mixer/filter<n> and Browser/LoadDeck<n>.
+pub fn shift_address(address: &str, offset: u8) -> String {
+    let mut out = address.to_string();
+    for prefix in ["/Deck/", "/Mixer/CH", "/Mixer/filter", "/Browser/LoadDeck"] {
+        if let Some(at) = out.find(prefix) {
+            let i = at + prefix.len();
+            if let Some(d) = out[i..].chars().next().and_then(|c| c.to_digit(10)) {
+                let next = out[i + 1..].chars().next();
+                if next.is_none_or(|c| !c.is_ascii_digit()) {
+                    out.replace_range(i..i + 1, &(d as u8 + offset).to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Load the mapping, writing the defaults on first run and upgrading older
 /// files in place (new controls are added; the user's own assignments stay).
 pub fn load(path: &Path) -> Mapping {
@@ -221,6 +255,20 @@ fn save(path: &Path, mapping: &Mapping) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn second_unit_moves_to_decks_3_and_4() {
+        assert_eq!(shift_address("/Syndicate/Deck/1/PlayPause", 2), "/Syndicate/Deck/3/PlayPause");
+        assert_eq!(shift_address("/Syndicate/Mixer/CH2/EQ/High", 2), "/Syndicate/Mixer/CH4/EQ/High");
+        assert_eq!(shift_address("/Syndicate/Mixer/filter1.cut", 2), "/Syndicate/Mixer/filter3.cut");
+        assert_eq!(shift_address("/Syndicate/Browser/LoadDeck2", 2), "/Syndicate/Browser/LoadDeck4");
+        assert_eq!(shift_address("/Syndicate/Header/BPM", 2), "/Syndicate/Header/BPM");
+        assert_eq!(shift_address("/Syndicate/Mixer/CH1/FX/Macro/1", 2), "/Syndicate/Mixer/CH3/FX/Macro/1");
+        let m = for_decks(&defaults(), [3, 4]);
+        assert_eq!(m.controls["r_play"].address, "/Syndicate/Deck/4/PlayPause");
+        assert_eq!(m.controls["r_play"].feedback.as_deref(), Some("/Syndicate/Deck/4/Playing"));
+        assert_eq!(m.controls["shift+l_loop"].address, "/Syndicate/Header/BPM");
+    }
 
     #[test]
     fn defaults_round_trip() {

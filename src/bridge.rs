@@ -1,11 +1,15 @@
 //! The X1 MK3 <-> Syndicate bridge: HID controller in, OSC out, OSC feedback
-//! back to the LEDs and screens. `Service` keeps it running and reconnects.
+//! back to the LEDs and screens.
+//!
+//! `Service` finds every connected X1 (up to two) and runs a `Bridge` per unit:
+//! the first controls decks 1/2, the second decks 3/4 (remembered per serial
+//! number in units.json). Syndicate's feedback arrives once, at the shared `Hub`.
 
 use std::collections::{HashMap, HashSet};
 use std::net::{SocketAddr, UdpSocket};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -32,9 +36,8 @@ const RECONNECT: Duration = Duration::from_secs(2);
 /// What the tray shows.
 #[derive(Default)]
 pub struct Status {
-    pub x1_connected: AtomicBool,
+    pub x1_count: AtomicUsize,
     pub last_feedback_ms: AtomicU64,
-    pub error: Mutex<String>,
 }
 
 impl Status {
@@ -60,20 +63,31 @@ struct Ui {
     nudge_gen: HashMap<String, u64>,     // newest nudge per address
 }
 
-struct Bridge {
-    mapping: Mapping,
+/// State shared by all X1 units: the OSC link to Syndicate and its feedback.
+struct Hub {
     socket: UdpSocket,
     target: SocketAddr,
-    out: Arc<Output>,
-    displays: Displays,
     feedback: Mutex<Feedback>,
     received: Mutex<HashMap<String, Instant>>, // when each feedback address last arrived
     reference: Arc<Mutex<Option<Reference>>>,  // external player (StageLinQ), if found
+    status: Arc<Status>,
+    units: Mutex<Vec<Weak<Bridge>>>,
+}
+
+/// One connected X1 MK3.
+struct Bridge {
+    hub: Arc<Hub>,
+    mapping: Mapping,  // already shifted to this unit's decks
+    decks: [u8; 2],    // [1, 2] or [3, 4]
+    started: Instant,
+    out: Arc<Output>,
+    displays: Displays,
     ui: Mutex<Ui>,
     led_for: HashMap<String, Vec<String>>, // lower-case feedback address -> buttons
-    status: Arc<Status>,
     stop: Arc<AtomicBool>,
 }
+
+const IDENTIFY: Duration = Duration::from_secs(2); // show "DECKS 1 / 2" this long at start
 
 fn to_osc(v: &Value) -> OscType {
     match v {
@@ -84,13 +98,57 @@ fn to_osc(v: &Value) -> OscType {
     }
 }
 
-impl Bridge {
+impl Hub {
     fn send(&self, address: &str, args: Vec<OscType>) {
         debug!("-> {address} {args:?}");
         let packet = OscPacket::Message(OscMessage { addr: address.to_string(), args });
         if let Ok(bytes) = rosc::encoder::encode(&packet) {
             let _ = self.socket.send_to(&bytes, self.target);
         }
+    }
+
+    fn on_message(&self, msg: OscMessage) {
+        let key = msg.addr.to_lowercase();
+        self.status.last_feedback_ms.store(now_ms(), Ordering::Relaxed);
+        let value = msg.args.last().and_then(as_f64);
+        {
+            let mut fb = self.feedback.lock().unwrap();
+            if !fb.contains_key(&key) {
+                debug!("<- {} {:?}", msg.addr, msg.args);
+            }
+            fb.insert(key.clone(), msg.args);
+        }
+        self.received.lock().unwrap().insert(key.clone(), Instant::now());
+        if let Some(v) = value {
+            let units: Vec<Arc<Bridge>> = self.units.lock().unwrap().iter().filter_map(Weak::upgrade).collect();
+            for unit in units {
+                unit.on_feedback(&key, v);
+            }
+        }
+    }
+
+    fn on_packet(&self, packet: OscPacket) {
+        match packet {
+            OscPacket::Message(m) => self.on_message(m),
+            OscPacket::Bundle(b) => b.content.into_iter().for_each(|p| self.on_packet(p)),
+        }
+    }
+
+    fn feedback_loop(&self, socket: UdpSocket, stop: &AtomicBool) {
+        let mut buf = [0u8; 65536];
+        while !stop.load(Ordering::Relaxed) {
+            if let Ok((n, _)) = socket.recv_from(&mut buf) {
+                if let Ok((_, packet)) = rosc::decoder::decode_udp(&buf[..n]) {
+                    self.on_packet(packet);
+                }
+            }
+        }
+    }
+}
+
+impl Bridge {
+    fn send(&self, address: &str, args: Vec<OscType>) {
+        self.hub.send(address, args);
     }
 
     fn lookup(&self, ui: &Ui, name: &str) -> Option<Control> {
@@ -109,7 +167,7 @@ impl Bridge {
     }
 
     fn feedback_value(&self, address: &str) -> Option<f64> {
-        self.feedback.lock().unwrap().get(&address.to_lowercase()).and_then(|a| a.first()).and_then(as_f64)
+        self.hub.feedback.lock().unwrap().get(&address.to_lowercase()).and_then(|a| a.first()).and_then(as_f64)
     }
 
     /// Our own recent value if we just set it, else Syndicate's feedback.
@@ -198,7 +256,7 @@ impl Bridge {
                 });
             }
             ("match_bpm", Event::Button(_, true)) => {
-                let found = self.reference.lock().unwrap().as_ref().map(|r| r.bpm);
+                let found = self.hub.reference.lock().unwrap().as_ref().map(|r| r.bpm);
                 if let Some(bpm) = found {
                     let bpm = (bpm * 100.0).round() / 100.0;
                     ui.state.insert(addr.to_string(), bpm);
@@ -222,7 +280,7 @@ impl Bridge {
                 }
                 "hotcue" => {} // drawn by refresh_hotcue_leds
                 _ => {
-                    let has_feedback = self.feedback.lock().unwrap().contains_key(&ctl.feedback_address().to_lowercase());
+                    let has_feedback = self.hub.feedback.lock().unwrap().contains_key(&ctl.feedback_address().to_lowercase());
                     if !has_feedback {
                         self.out.set_led(name, if pressed { LED_ON } else { LED_DIM });
                     }
@@ -252,20 +310,10 @@ impl Bridge {
     }
 
     // ── feedback ──────────────────────────────────────────────────────────
-    fn on_message(&self, msg: OscMessage) {
-        let key = msg.addr.to_lowercase();
-        self.status.last_feedback_ms.store(now_ms(), Ordering::Relaxed);
-        let value = msg.args.last().and_then(as_f64);
-        {
-            let mut fb = self.feedback.lock().unwrap();
-            if !fb.contains_key(&key) {
-                debug!("<- {} {:?}", msg.addr, msg.args);
-            }
-            fb.insert(key.clone(), msg.args);
-        }
-        self.received.lock().unwrap().insert(key.clone(), Instant::now());
-        let (Some(v), Some(buttons)) = (value, self.led_for.get(&key)) else { return };
-        let on = v > 0.0;
+    /// A numeric feedback value arrived: light the buttons that follow it.
+    fn on_feedback(&self, key: &str, value: f64) {
+        let Some(buttons) = self.led_for.get(key) else { return };
+        let on = value > 0.0;
         let mut ui = self.ui.lock().unwrap();
         for b in buttons {
             if let Some(ctl) = self.mapping.controls.get(b) {
@@ -275,28 +323,10 @@ impl Bridge {
         }
     }
 
-    fn on_packet(&self, packet: OscPacket) {
-        match packet {
-            OscPacket::Message(m) => self.on_message(m),
-            OscPacket::Bundle(b) => b.content.into_iter().for_each(|p| self.on_packet(p)),
-        }
-    }
-
-    fn feedback_loop(self: Arc<Self>, socket: UdpSocket) {
-        let mut buf = [0u8; 65536];
-        while !self.stop.load(Ordering::Relaxed) {
-            if let Ok((n, _)) = socket.recv_from(&mut buf) {
-                if let Ok((_, packet)) = rosc::decoder::decode_udp(&buf[..n]) {
-                    self.on_packet(packet);
-                }
-            }
-        }
-    }
-
     // ── screens and cue LEDs ──────────────────────────────────────────────
     fn refresh_hotcue_leds(&self, ui: &Ui) {
-        let fb = self.feedback.lock().unwrap();
-        for (side, d) in [("l", 1), ("r", 2)] {
+        let fb = self.hub.feedback.lock().unwrap();
+        for (side, d) in [("l", self.decks[0]), ("r", self.decks[1])] {
             let present: HashSet<i64> = fb
                 .get(&format!("/syndicate/deck/{d}/cues"))
                 .map(|args| args.iter().step_by(2).filter_map(|a| if let OscType::Int(i) = a { Some(*i as i64) } else { None }).collect())
@@ -314,9 +344,14 @@ impl Bridge {
     fn screen_loop(self: Arc<Self>) {
         while !self.stop.load(Ordering::Relaxed) {
             {
+                if self.started.elapsed() < IDENTIFY {
+                    render::identify(&self.displays, self.decks);
+                    thread::sleep(SCREEN_INTERVAL);
+                    continue;
+                }
                 let ui = self.ui.lock().unwrap();
-                let reference = self.reference.lock().unwrap().clone();
-                let received = self.received.lock().unwrap().clone();
+                let reference = self.hub.reference.lock().unwrap().clone();
+                let received = self.hub.received.lock().unwrap().clone();
                 let view = View {
                     shift: ui.shift,
                     layer: ui.layer.as_deref(),
@@ -325,8 +360,8 @@ impl Bridge {
                     reference: reference.as_ref(),
                     received: &received,
                 };
-                let fb = self.feedback.lock().unwrap();
-                render::draw_all(&self.displays, &fb, &self.mapping, &view);
+                let fb = self.hub.feedback.lock().unwrap();
+                render::draw_all(&self.displays, &fb, &self.mapping, &view, self.decks);
                 drop(fb);
                 self.refresh_hotcue_leds(&ui);
             }
@@ -335,57 +370,36 @@ impl Bridge {
     }
 }
 
-/// Run one bridge until `stop` is set or the X1 goes away.
-fn run_bridge(
-    mapping: Mapping,
-    status: Arc<Status>,
-    reference: Arc<Mutex<Option<Reference>>>,
-    stop: &Arc<AtomicBool>,
-) -> Result<(), String> {
-    let (mut input, out) = hardware::open()?;
+/// Run one X1 unit until `stop` is set or it is unplugged.
+fn run_unit(hub: &Arc<Hub>, path: &std::ffi::CStr, mapping: Mapping, decks: [u8; 2], stop: &Arc<AtomicBool>) -> Result<(), String> {
+    let (mut input, out) = hardware::open_path(path)?;
     let out = Arc::new(out);
-    let target: SocketAddr = format!("{}:{}", mapping.osc.host, mapping.osc.port).parse().map_err(|e| format!("{e}"))?;
-    let fb_socket = UdpSocket::bind(("127.0.0.1", mapping.osc.feedback_port))
-        .map_err(|e| format!("feedback port {} busy ({e})", mapping.osc.feedback_port))?;
-    fb_socket.set_read_timeout(Some(Duration::from_millis(200))).ok();
-    let socket = UdpSocket::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
-
     let mut led_for: HashMap<String, Vec<String>> = HashMap::new();
     for (key, ctl) in &mapping.controls {
         if matches!(ctl.kind.as_str(), "toggle" | "momentary" | "trigger") && !key.contains('+') {
             led_for.entry(ctl.feedback_address().to_lowercase()).or_default().push(key.clone());
         }
     }
-    let run_stop = Arc::new(AtomicBool::new(false));
+    let unit_stop = Arc::new(AtomicBool::new(false));
     let bridge = Arc::new(Bridge {
+        hub: hub.clone(),
         displays: Displays::new(out.clone()),
         mapping,
-        socket,
-        target,
+        decks,
+        started: Instant::now(),
         out: out.clone(),
-        feedback: Mutex::new(Feedback::new()),
-        received: Mutex::new(HashMap::new()),
-        reference,
         ui: Mutex::new(Ui::default()),
         led_for,
-        status: status.clone(),
-        stop: run_stop.clone(),
+        stop: unit_stop.clone(),
     });
-
+    hub.units.lock().unwrap().push(Arc::downgrade(&bridge));
     out.set_all_leds(LED_DIM);
-    let threads: Vec<JoinHandle<()>> = vec![
-        {
-            let b = bridge.clone();
-            thread::spawn(move || b.feedback_loop(fb_socket))
-        },
-        {
-            let b = bridge.clone();
-            thread::spawn(move || b.screen_loop())
-        },
-    ];
-    bridge.send("/Syndicate/Feedback/Resend", vec![OscType::Int(1)]);
-    status.x1_connected.store(true, Ordering::Relaxed);
-    info!("X1 MK3 connected");
+    let screens = {
+        let b = bridge.clone();
+        thread::spawn(move || b.screen_loop())
+    };
+    hub.send("/Syndicate/Feedback/Resend", vec![OscType::Int(1)]);
+    info!("X1 MK3 connected: decks {}/{}", decks[0], decks[1]);
 
     let result = loop {
         if stop.load(Ordering::Relaxed) {
@@ -396,21 +410,62 @@ fn run_bridge(
             Err(e) => break Err(e),
         }
     };
-    status.x1_connected.store(false, Ordering::Relaxed);
-    run_stop.store(true, Ordering::Relaxed);
-    for t in threads {
-        let _ = t.join();
-    }
+    unit_stop.store(true, Ordering::Relaxed);
+    let _ = screens.join();
     bridge.displays.stop();
     if result.is_ok() {
         bridge.displays.blank_now();
         out.set_all_leds(LED_OFF);
     }
+    hub.units.lock().unwrap().retain(|w| w.upgrade().is_some_and(|b| !Arc::ptr_eq(&b, &bridge)));
+    info!("X1 MK3 for decks {}/{} stopped", decks[0], decks[1]);
     result
 }
 
-/// Keeps a bridge running in the background, reconnecting whenever the X1 is
-/// unplugged or not there yet.
+/// Which deck pair each X1 (by serial number) controls: 0 = decks 1/2, 1 = decks 3/4.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct Units {
+    assignments: HashMap<String, usize>,
+}
+
+impl Units {
+    fn path() -> PathBuf {
+        crate::paths::config_dir().join("units.json")
+    }
+    fn load() -> Units {
+        std::fs::read_to_string(Self::path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    }
+    fn save(&self) {
+        if cfg!(test) {
+            return;
+        }
+        if let Ok(text) = serde_json::to_string_pretty(self) {
+            let _ = std::fs::write(Self::path(), text);
+        }
+    }
+    /// The pair for `serial`, given the pairs already in use: its remembered
+    /// pair if free, else the first free one.
+    fn pair_for(&mut self, serial: &str, in_use: &HashSet<usize>) -> Option<usize> {
+        let pair = match self.assignments.get(serial) {
+            Some(p) if !in_use.contains(p) => *p,
+            _ => (0..2).find(|p| !in_use.contains(p))?,
+        };
+        if self.assignments.get(serial) != Some(&pair) {
+            self.assignments.insert(serial.to_string(), pair);
+            self.save();
+        }
+        Some(pair)
+    }
+}
+
+struct Running {
+    pair: usize,
+    stop: Arc<AtomicBool>,
+    done: Arc<AtomicBool>,
+}
+
+/// Finds X1 units and keeps a bridge running for each (reconnecting after
+/// unplugging), plus the shared OSC feedback listener and StageLinQ client.
 pub struct Service {
     pub status: Arc<Status>,
     /// The external player to beatmatch against, filled in by the StageLinQ listener.
@@ -418,7 +473,8 @@ pub struct Service {
     /// Denon / Engine DJ players found on the network.
     pub players: Arc<Players>,
     stop: Arc<AtomicBool>,
-    thread: Mutex<Option<JoinHandle<()>>>,
+    running: Arc<Mutex<HashMap<String, Running>>>,
+    threads: Mutex<Vec<JoinHandle<()>>>,
 }
 
 impl Service {
@@ -428,42 +484,202 @@ impl Service {
             reference: Arc::new(Mutex::new(None)),
             players: Arc::new(Players::default()),
             stop: Arc::new(AtomicBool::new(false)),
-            thread: Mutex::new(None),
+            running: Arc::new(Mutex::new(HashMap::new())),
+            threads: Mutex::new(Vec::new()),
         });
         stagelinq::start(service.players.clone(), service.reference.clone(), service.stop.clone());
         let s = service.clone();
         let handle = thread::Builder::new()
-            .name("bridge".into())
-            .spawn(move || {
-                while !s.stop.load(Ordering::Relaxed) {
-                    let mapping = mapping::load(&mapping_path);
-                    match run_bridge(mapping, s.status.clone(), s.reference.clone(), &s.stop) {
-                        Ok(()) => s.status.error.lock().unwrap().clear(),
-                        Err(e) => {
-                            let mut last = s.status.error.lock().unwrap();
-                            if *last != e {
-                                warn!("X1 MK3 not available: {e}");
-                                *last = e;
+            .name("units".into())
+            .spawn(move || s.supervise(mapping_path))
+            .expect("units thread");
+        service.threads.lock().unwrap().push(handle);
+        service
+    }
+
+    fn supervise(self: Arc<Self>, mapping_path: PathBuf) {
+        let base = mapping::load(&mapping_path);
+        let target = format!("{}:{}", base.osc.host, base.osc.port).parse().expect("OSC address");
+        let socket = UdpSocket::bind("127.0.0.1:0").expect("OSC socket");
+        let hub = Arc::new(Hub {
+            socket,
+            target,
+            feedback: Mutex::new(Feedback::new()),
+            received: Mutex::new(HashMap::new()),
+            reference: self.reference.clone(),
+            status: self.status.clone(),
+            units: Mutex::new(Vec::new()),
+        });
+        // Syndicate's feedback port, shared by every unit
+        let fb_port = base.osc.feedback_port;
+        {
+            let (hub, stop) = (hub.clone(), self.stop.clone());
+            let handle = thread::spawn(move || loop {
+                match UdpSocket::bind(("127.0.0.1", fb_port)) {
+                    Ok(sock) => {
+                        sock.set_read_timeout(Some(Duration::from_millis(200))).ok();
+                        hub.feedback_loop(sock, &stop);
+                        return;
+                    }
+                    Err(e) => {
+                        warn!("feedback port {fb_port} busy ({e}); retrying");
+                        for _ in 0..20 {
+                            if stop.load(Ordering::Relaxed) {
+                                return;
                             }
+                            thread::sleep(Duration::from_millis(100));
                         }
                     }
-                    let until = Instant::now() + RECONNECT;
-                    while Instant::now() < until && !s.stop.load(Ordering::Relaxed) {
-                        thread::sleep(Duration::from_millis(100));
+                }
+            });
+            self.threads.lock().unwrap().push(handle);
+        }
+
+        let mut last_error = String::new();
+        while !self.stop.load(Ordering::Relaxed) {
+            // forget units whose thread ended (unplugged or reassigned)
+            self.running.lock().unwrap().retain(|_, r| !r.done.load(Ordering::Relaxed));
+            // during a swap, wait until every unit has stopped before restarting any
+            let stopping = self.running.lock().unwrap().values().any(|r| r.stop.load(Ordering::Relaxed));
+            let mut units = Units::load();
+            match if stopping { Ok(Vec::new()) } else { hardware::list() } {
+                Ok(_) if stopping => {}
+                Ok(found) if found.is_empty() => {
+                    if self.running.lock().unwrap().is_empty() && last_error != "none" {
+                        warn!("X1 MK3 not available: not connected (HID mode)");
+                        last_error = "none".into();
                     }
                 }
+                Ok(found) => {
+                    last_error.clear();
+                    for (serial, path) in found {
+                        if self.running.lock().unwrap().contains_key(&serial) {
+                            continue;
+                        }
+                        let in_use: HashSet<usize> = self.running.lock().unwrap().values().map(|r| r.pair).collect();
+                        let Some(pair) = units.pair_for(&serial, &in_use) else {
+                            if last_error != serial {
+                                warn!("more than two X1 MK3 connected; ignoring {serial}");
+                                last_error = serial.clone();
+                            }
+                            continue;
+                        };
+                        self.spawn_unit(&hub, serial, path, mapping::load(&mapping_path), pair);
+                    }
+                }
+                Err(e) => {
+                    if e != last_error {
+                        warn!("X1 MK3 not available: {e}");
+                        last_error = e;
+                    }
+                }
+            }
+            self.status.x1_count.store(self.running.lock().unwrap().len(), Ordering::Relaxed);
+            for _ in 0..(RECONNECT.as_millis() / 100) {
+                if self.stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(100));
+            }
+        }
+        // wait for every unit to blank its screens
+        let stops: Vec<Arc<AtomicBool>> = self.running.lock().unwrap().values().map(|r| r.done.clone()).collect();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while stops.iter().any(|d| !d.load(Ordering::Relaxed)) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn spawn_unit(&self, hub: &Arc<Hub>, serial: String, path: std::ffi::CString, base: Mapping, pair: usize) {
+        let decks = if pair == 0 { [1, 2] } else { [3, 4] };
+        let mapping = mapping::for_decks(&base, decks);
+        let stop = Arc::new(AtomicBool::new(false));
+        let done = Arc::new(AtomicBool::new(false));
+        self.running.lock().unwrap().insert(serial.clone(), Running { pair, stop: stop.clone(), done: done.clone() });
+        let (hub, global_stop) = (hub.clone(), self.stop.clone());
+        thread::Builder::new()
+            .name(format!("x1-{serial}"))
+            .spawn(move || {
+                // stop when the app quits or this unit is reassigned
+                let either = Arc::new(AtomicBool::new(false));
+                let watcher = {
+                    let (either, stop, global_stop) = (either.clone(), stop.clone(), global_stop.clone());
+                    thread::spawn(move || {
+                        while !stop.load(Ordering::Relaxed) && !global_stop.load(Ordering::Relaxed) {
+                            thread::sleep(Duration::from_millis(50));
+                        }
+                        either.store(true, Ordering::Relaxed);
+                    })
+                };
+                if let Err(e) = run_unit(&hub, &path, mapping, decks, &either) {
+                    warn!("X1 MK3 {serial}: {e}");
+                }
+                either.store(true, Ordering::Relaxed);
+                stop.store(true, Ordering::Relaxed);
+                let _ = watcher.join();
+                done.store(true, Ordering::Relaxed);
             })
-            .expect("bridge thread");
-        *service.thread.lock().unwrap() = Some(handle);
-        service
+            .ok();
+    }
+
+    /// With two X1s connected, swap which one controls decks 1/2 and 3/4.
+    pub fn swap_units(&self) {
+        let running = self.running.lock().unwrap();
+        if running.len() != 2 {
+            return;
+        }
+        let mut units = Units::load();
+        for (serial, r) in running.iter() {
+            units.assignments.insert(serial.clone(), 1 - r.pair);
+        }
+        units.save();
+        for r in running.values() {
+            r.stop.store(true, Ordering::Relaxed); // the supervisor restarts them on the new decks
+        }
+        info!("swapped X1 deck assignments");
+    }
+
+    pub fn unit_count(&self) -> usize {
+        self.status.x1_count.load(Ordering::Relaxed)
     }
 
     pub fn stop(&self) {
         self.stop.store(true, Ordering::Relaxed);
-        if let Some(t) = self.thread.lock().unwrap().take() {
+        for t in self.threads.lock().unwrap().drain(..) {
             if t.join().is_err() {
-                error!("bridge thread panicked");
+                error!("service thread panicked");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pairs(units: &mut Units, order: &[&str]) -> Vec<Option<usize>> {
+        let mut in_use = HashSet::new();
+        order
+            .iter()
+            .map(|serial| {
+                let p = units.pair_for(serial, &in_use);
+                if let Some(p) = p {
+                    in_use.insert(p);
+                }
+                p
+            })
+            .collect()
+    }
+
+    #[test]
+    fn units_get_remembered_deck_pairs() {
+        let mut units = Units::default();
+        units.assignments.insert("B".into(), 0); // B was decks 1/2 last time
+        units.assignments.insert("A".into(), 1);
+        // plugged in the other way round: each still gets its own pair
+        assert_eq!(pairs(&mut units, &["A", "B"]), vec![Some(1), Some(0)]);
+        // a new unit takes the free pair; a third one is ignored
+        let mut fresh = Units::default();
+        assert_eq!(pairs(&mut fresh, &["X", "Y", "Z"]), vec![Some(0), Some(1), None]);
     }
 }

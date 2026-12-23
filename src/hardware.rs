@@ -5,6 +5,7 @@
 //! LED report 0x80: 49 brightness bytes (0-127). LED slot = button number + 2,
 //! except SHIFT (button 0 -> slot 0). Slots 36-48 are the side light strips.
 
+use std::ffi::{CStr, CString};
 use std::sync::Mutex;
 
 use hidapi::{HidApi, HidDevice};
@@ -64,12 +65,32 @@ pub struct Output {
     leds: Mutex<[u8; N_LEDS]>,
 }
 
-pub fn open() -> Result<(Input, Output), String> {
+/// Every connected X1 MK3 as (serial number, HID path), one entry per unit.
+pub fn list() -> Result<Vec<(String, CString)>, String> {
+    let api = HidApi::new().map_err(|e| e.to_string())?;
+    let mut found: Vec<(String, CString)> = Vec::new();
+    for d in api.device_list().filter(|d| d.vendor_id() == VID && d.product_id() == PID) {
+        // the X1's controls live on the vendor page; skip other collections if listed
+        if d.usage_page() != 0 && d.usage_page() != 0xFF01 {
+            continue;
+        }
+        let serial = d.serial_number().filter(|s| !s.is_empty()).map(String::from)
+            .unwrap_or_else(|| d.path().to_string_lossy().into_owned());
+        if !found.iter().any(|(s, _)| *s == serial) {
+            found.push((serial, d.path().to_owned()));
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+/// Open one X1 by its HID path.
+pub fn open_path(path: &CStr) -> Result<(Input, Output), String> {
     let api = HidApi::new().map_err(|e| e.to_string())?;
     #[cfg(target_os = "macos")]
     api.set_open_exclusive(false);
-    let reader = api.open(VID, PID).map_err(|e| format!("X1 MK3 not found ({e})"))?;
-    let writer = api.open(VID, PID).map_err(|e| e.to_string())?;
+    let reader = api.open_path(path).map_err(|e| format!("cannot open X1 MK3 ({e})"))?;
+    let writer = api.open_path(path).map_err(|e| e.to_string())?;
     Ok((
         Input { reader, prev: None, knobs: [None; 8] },
         Output { writer: Mutex::new(writer), leds: Mutex::new([0; N_LEDS]) },
