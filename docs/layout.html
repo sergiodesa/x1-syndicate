@@ -1,0 +1,309 @@
+<title>X1 MK3 Layout</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Source+Sans+3:wght@400;600&display=swap">
+<style>
+  :root {
+    --bg: #eceef2;
+    --panel: #f8f9fb;
+    --ink: #17181c;
+    --muted: #5c6170;
+    --line: #b9bec9;
+    --normal: #3d55c4;
+    --shift: #b86e0a;
+    --filter: #0f8173;
+    --layer: var(--normal);
+    --device: #1a1b1f;
+    --device-edge: #34363d;
+    --key: #2a2c31;
+    --key-edge: #474a52;
+    --oled: #0b0e1c;
+    --oled-ink: #c9d4ff;
+    --print: #9a9fae;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #111216; --panel: #1a1c21; --ink: #e8e9ee; --muted: #9ba1b0; --line: #444955;
+      --normal: #8fa2ff; --shift: #f0ad4e; --filter: #4fd1bf; color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #111216; --panel: #1a1c21; --ink: #e8e9ee; --muted: #9ba1b0; --line: #444955;
+    --normal: #8fa2ff; --shift: #f0ad4e; --filter: #4fd1bf; color-scheme: dark;
+  }
+  body[data-layer="shift"] { --layer: var(--shift); }
+  body[data-layer="filter"] { --layer: var(--filter); }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.5 "Source Sans 3", "Segoe UI", system-ui, sans-serif;
+    padding-inline: 16px; padding-block: 28px 48px;
+  }
+  main { max-width: 1040px; margin: 0 auto; display: grid; gap: 28px; }
+  header { display: grid; gap: 6px; }
+  h1, h2 {
+    font-family: "Barlow Condensed", "Arial Narrow", sans-serif; font-weight: 700;
+    letter-spacing: .02em; text-transform: uppercase; margin: 0; text-wrap: balance;
+  }
+  h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1; }
+  h2 { font-size: 22px; }
+  .lead { margin: 0; color: var(--muted); max-width: 65ch; }
+
+  .layers { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .layers span { font-size: 14px; color: var(--muted); margin-right: 4px; }
+  .layers label {
+    font-family: "Barlow Condensed", "Arial Narrow", sans-serif; font-weight: 600; font-size: 17px;
+    letter-spacing: .04em; text-transform: uppercase; cursor: pointer;
+    border: 1.5px solid var(--line); border-radius: 999px; padding: 4px 16px; background: var(--panel);
+  }
+  .layers input { position: absolute; opacity: 0; pointer-events: none; }
+  .layers input:focus-visible + label { outline: 2px solid var(--layer); outline-offset: 2px; }
+  #l-normal:checked + label { border-color: var(--normal); color: var(--normal); }
+  #l-shift:checked + label { border-color: var(--shift); color: var(--shift); }
+  #l-filter:checked + label { border-color: var(--filter); color: var(--filter); }
+  .hint { font-size: 14px; color: var(--muted); margin: 0; }
+
+  .diagram { background: var(--panel); border-radius: 14px; padding: 12px; overflow-x: auto; }
+  .diagram svg { display: block; width: 100%; min-width: 640px; height: auto; }
+  .lbl { font-family: "Barlow Condensed", "Arial Narrow", sans-serif; font-size: 15px; font-weight: 600; fill: var(--ink); }
+  .lbl.changed { fill: var(--layer); }
+  .lead-line { stroke: var(--line); stroke-width: 1; fill: none; }
+  .dot { fill: var(--layer); }
+  .knoblbl { font-family: "Barlow Condensed", sans-serif; font-size: 11px; font-weight: 700; fill: var(--layer); letter-spacing: .04em; }
+  .print { font-family: "Barlow Condensed", sans-serif; font-weight: 600; fill: var(--print); letter-spacing: .05em; }
+  .oled { font-family: "Barlow Condensed", sans-serif; font-weight: 600; fill: var(--oled-ink); }
+
+  .tables { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  section.card { background: var(--panel); border-radius: 14px; padding: 16px 18px; display: grid; gap: 10px; align-content: start; }
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-family: "Barlow Condensed", sans-serif; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; font-size: 13px; color: var(--muted); }
+  td:first-child { font-weight: 600; white-space: nowrap; }
+  td.s { color: var(--shift); }
+  td.f { color: var(--filter); }
+  td.none { color: var(--muted); }
+  footer { font-size: 14px; color: var(--muted); }
+  code { font-size: 13px; }
+</style>
+
+<main>
+  <header>
+    <h1>TRAKTOR X1 MK3 for Syndicate</h1>
+    <p class="lead">What every control does with the X1 Syndicate app. The left half controls deck 1 and mixer channel 1, the right half deck 2 and channel 2.</p>
+  </header>
+
+  <div class="layers" role="radiogroup" aria-label="Layer">
+    <span>Show labels for</span>
+    <input type="radio" name="layer" id="l-normal" value="normal" checked><label for="l-normal">Normal</label>
+    <input type="radio" name="layer" id="l-shift" value="shift"><label for="l-shift">Hold SHIFT</label>
+    <input type="radio" name="layer" id="l-filter" value="filter"><label for="l-filter">≡ Filter on</label>
+  </div>
+  <p class="hint" id="hint">Coloured labels change when you switch layer.</p>
+
+  <div class="diagram"><svg id="x1" viewBox="0 -26 760 830" role="img" aria-label="Labelled diagram of the TRAKTOR X1 MK3"></svg></div>
+
+  <div class="tables" id="tables"></div>
+
+  <footer>Knobs use soft takeover: after switching layer, a knob only takes over once it passes the current value; the screen shows an arrow where the knob is until then. Mapping file: <code>x1_mapping.json</code> in the app's settings folder.</footer>
+</main>
+
+<script>
+// Each callout: side, target point, label y, and text per layer (missing layer = same as normal).
+const callouts = [];
+for (const [side, d, ch, nav] of [["l", 1, 1, "Enter"], ["r", 2, 2, "Back"]]) {
+  const L = side === "l";
+  const X = x => (L ? x : 760 - x);         // mirror the left-side geometry for the right
+  const c = (y, tx, normal, shift) => callouts.push({ side, y, tx: X(tx), normal, shift });
+  c(45, 258, "Skip beat back · forward", "Browser columns ← · →");
+  c(77, 262, `Screen: mixer CH${ch}`);
+  c(135, 262, `Headphone cue (CH${ch})`);
+  c(195, 262, `FX chain on / off (CH${ch})`);
+  c(255, 262, `Mute (CH${ch})`);
+  c(315, 262, `Solo (CH${ch})`);
+  c(385, 250, `Browse · push: load deck ${d}`, `Nudge (jog) · push: ${nav}`);
+  c(409, 316, `Screen: deck ${d}`);
+  c(460, 275, "Loop length · push: loop on/off", "Master BPM ±0.01 · push: loop in");
+  c(540, 259, "Hot cue 1 · hot cue 2", "Hot cue 5 · hot cue 6");
+  c(585, 259, "Hot cue 3 · hot cue 4", "Hot cue 7 · hot cue 8");
+  c(630, 259, "Pitch bend − · + (hold)", "Key down · up");
+  c(675, 259, "Cue · backspin", "Slip cue · backspin");
+  c(728, 259, "Play / pause · sync", "Play / pause · tempo master");
+}
+const knobRows = [
+  { y: 135, normal: "VOLUME", shift: "TRIM", filter: "VOLUME" },
+  { y: 195, normal: "EQ HI", shift: "MACRO 1", filter: "FILTER" },
+  { y: 255, normal: "EQ MID", shift: "MACRO 2", filter: "RESO" },
+  { y: 315, normal: "EQ LOW", shift: "MACRO 3", filter: "WIDTH" },
+];
+
+const NS = "http://www.w3.org/2000/svg";
+function el(name, attrs, text) {
+  const e = document.createElementNS(NS, name);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function drawDevice(svg) {
+  const g = el("g", {});
+  const key = (x, y, w, h, r = 4) => el("rect", { x, y, width: w, height: h, rx: r, fill: "var(--key)", stroke: "var(--key-edge)" });
+  g.append(el("rect", { x: 230, y: 18, width: 300, height: 760, rx: 16, fill: "var(--device)", stroke: "var(--device-edge)", "stroke-width": 2 }));
+  // top row: arrows and the MODE (≡) button
+  for (const x of [248, 274, 462, 488]) g.append(key(x, 36, 24, 18, 3));
+  for (const [x, t] of [[260, "←"], [286, "→"], [474, "←"], [500, "→"]]) g.append(el("text", { x, y: 49.5, "text-anchor": "middle", class: "print", "font-size": 11 }, t));
+  g.append(key(366, 34, 28, 22, 3));
+  g.append(el("text", { x: 380, y: 50, "text-anchor": "middle", class: "print", "font-size": 14, fill: "#e8a33d" }, "≡"));
+  // top screen strip
+  g.append(el("rect", { x: 254, y: 62, width: 252, height: 32, rx: 3, fill: "#08090d" }));
+  for (const [x, t] of [[262, "CH1  EQ"], [352, "124.37"], [442, "CH2  EQ"]]) {
+    g.append(el("rect", { x, y: 66, width: 56, height: 24, rx: 2, fill: "var(--oled)" }));
+    g.append(el("text", { x: x + 28, y: 82, "text-anchor": "middle", class: "oled", "font-size": 10 }, t));
+  }
+  g.append(el("text", { x: 380, y: 106, "text-anchor": "middle", class: "print", "font-size": 9 }, "MASTER BPM · BEAT"));
+  // knob rows with round buttons
+  for (const { y } of knobRows) {
+    for (const x of [283, 477]) {
+      g.append(el("circle", { cx: x, cy: y, r: 21, fill: "var(--key)", stroke: "var(--key-edge)" }));
+      g.append(el("circle", { cx: x, cy: y, r: 11, fill: "none", stroke: "#5a5e68" }));
+    }
+    for (const x of [331, 429]) {
+      g.append(el("circle", { cx: x, cy: y, r: 19, fill: "#0e0f12", stroke: "var(--key-edge)" }));
+      g.append(el("circle", { cx: x, cy: y, r: 12, fill: "#16171b" }));
+      g.append(el("line", { x1: x, y1: y - 12, x2: x, y2: y - 4, stroke: "#e9ebf0", "stroke-width": 2, "stroke-linecap": "round" }));
+    }
+  }
+  // middle panel: encoders, deck screens, SHIFT, side light strips
+  g.append(el("rect", { x: 240, y: 352, width: 280, height: 140, rx: 8, fill: "#141518", stroke: "var(--device-edge)" }));
+  for (const [x, y, r] of [[270, 385, 20], [490, 385, 20], [295, 460, 18], [465, 460, 18]]) {
+    g.append(el("circle", { cx: x, cy: y, r, fill: "#0e0f12", stroke: "#5a5e68", "stroke-width": 2 }));
+    g.append(el("circle", { cx: x, cy: y, r: r - 7, fill: "#1d1f24" }));
+  }
+  for (const [x, t] of [[318, "DECK 1"], [386, "DECK 2"]]) {
+    g.append(el("rect", { x, y: 398, width: 56, height: 24, rx: 2, fill: "var(--oled)" }));
+    g.append(el("text", { x: x + 28, y: 414, "text-anchor": "middle", class: "oled", "font-size": 10 }, t));
+  }
+  g.append(key(350, 449, 60, 24, 3));
+  g.append(el("text", { x: 380, y: 465, "text-anchor": "middle", class: "print", "font-size": 11 }, "SHIFT"));
+  for (const x of [252, 508]) g.append(el("rect", { x: x - 2, y: 445, width: 4, height: 30, rx: 2, fill: "#3a4a8a" }));
+  // deck buttons
+  const deckKeys = [[540, "1", "2"], [585, "3", "4"], [630, "←", "→"], [675, "CUE", "REV"]];
+  for (const [y, a, b] of deckKeys) {
+    for (const [x, t] of [[261, a], [321, b], [387, a], [447, b]]) {
+      g.append(key(x, y - 17, 52, 34, 4));
+      g.append(el("text", { x: x + 26, y: y + 4, "text-anchor": "middle", class: "print", "font-size": 12 }, t));
+    }
+  }
+  for (const [x, t] of [[287, "PLAY"], [347, "SYNC"], [413, "PLAY"], [473, "SYNC"]]) {
+    g.append(el("circle", { cx: x, cy: 728, r: 24, fill: "var(--key)", stroke: "var(--key-edge)" }));
+    g.append(el("text", { x, y: 732, "text-anchor": "middle", class: "print", "font-size": 11 }, t));
+  }
+  svg.append(g);
+}
+
+function drawLabels(svg, layer) {
+  svg.querySelector("#labels")?.remove();
+  const g = el("g", { id: "labels" });
+  g.append(el("text", { x: 380, y: -8, "text-anchor": "middle", class: "lbl" + (layer === "filter" ? " changed" : "") },
+    layer === "filter" ? "≡  Filter mode on: knobs 2–4 = filter · reso · width" : "≡  Switch knobs between EQ and FILTER"));
+  g.append(el("line", { x1: 380, y1: -2, x2: 380, y2: 33, class: "lead-line" }));
+  for (const c of callouts) {
+    const text = (layer === "shift" && c.shift) || c.normal;
+    const changed = layer === "shift" && c.shift;
+    const L = c.side === "l";
+    const lx = L ? 214 : 546;
+    g.append(el("line", { x1: L ? 220 : 540, y1: c.y, x2: c.tx, y2: c.y, class: "lead-line" }));
+    g.append(el("circle", { cx: c.tx, cy: c.y, r: 2.5, class: "dot" }));
+    g.append(el("text", { x: lx, y: c.y + 5, "text-anchor": L ? "end" : "start", class: "lbl" + (changed ? " changed" : "") }, text));
+  }
+  for (const k of knobRows) {
+    g.append(el("text", { x: 380, y: k.y + 4, "text-anchor": "middle", class: "knoblbl" }, k[layer] || k.normal));
+  }
+  svg.append(g);
+}
+
+const tables = [
+  { title: "Mixer section", rows: [
+    ["Knob 1", "Volume", "Trim", "Volume"],
+    ["Knob 2", "EQ high", "FX macro 1", "Filter (centre off, left LP, right HP)"],
+    ["Knob 3", "EQ mid", "FX macro 2", "Filter resonance"],
+    ["Knob 4", "EQ low", "FX macro 3", "Filter width"],
+    ["Round button 1", "Headphone cue", "", ""],
+    ["Round button 2", "FX chain on / off", "", ""],
+    ["Round button 3", "Mute", "", ""],
+    ["Round button 4", "Solo", "", ""],
+    ["≡", "Toggle EQ ⇄ FILTER (lit = filter)", "", ""],
+  ]},
+  { title: "Encoders and top row", rows: [
+    ["Browse encoder", "Scroll the track list", "Nudge (jog-style)", ""],
+    ["Browse push", "Load into this deck", "Enter (left) · Back (right)", ""],
+    ["Loop encoder", "Loop length", "Master BPM ±0.01 (fast ±0.1)", ""],
+    ["Loop push", "Loop on / off", "Loop in", ""],
+    ["Top ← →", "Skip beat back / forward", "Browser columns", ""],
+  ]},
+  { title: "Deck buttons", rows: [
+    ["Hot cues 1–4", "Hot cues 1–4", "Hot cues 5–8", ""],
+    ["Lower ← →", "Pitch bend while held", "Key down / up", ""],
+    ["CUE", "Cue", "Slip cue", ""],
+    ["REV", "Backspin", "", ""],
+    ["PLAY", "Play / pause", "", ""],
+    ["SYNC", "Sync on / off", "Tempo master", ""],
+  ]},
+  { title: "Screens and lights", rows: [
+    ["Top left / right", "Mixer CH1 / CH2: knob values, level meter, cue · mute · solo", "", ""],
+    ["Top centre", "Master BPM (2 decimals), beat dots, deck play / sync", "", ""],
+    ["Middle left / right", "Deck 1 / 2: title, BPM, key, time left, bar.beat, loop, progress", "", ""],
+    ["Hot cue lights", "Glow when the cue exists, bright while held", "", ""],
+    ["PLAY / SYNC lights", "Follow the deck's play and sync state", "", ""],
+  ]},
+];
+
+function drawTables() {
+  const wrap = document.getElementById("tables");
+  for (const t of tables) {
+    const sec = document.createElement("section");
+    sec.className = "card";
+    const showFilter = t.rows.some(r => r[3]);
+    const h = document.createElement("h2");
+    h.textContent = t.title;
+    const tw = document.createElement("div");
+    tw.className = "tablewrap";
+    const table = document.createElement("table");
+    const head = ["Control", "Normal", "With SHIFT"].concat(showFilter ? ["≡ Filter on"] : []);
+    table.innerHTML = "<thead><tr>" + head.map(x => `<th scope="col">${x}</th>`).join("") + "</tr></thead>";
+    const tb = document.createElement("tbody");
+    for (const r of t.rows) {
+      const tr = document.createElement("tr");
+      const cells = [[r[0], ""], [r[1], ""], [r[2] || "–", r[2] ? "s" : "none"]];
+      if (showFilter) cells.push([r[3] || "–", r[3] ? "f" : "none"]);
+      for (const [text, cls] of cells) {
+        const td = document.createElement("td");
+        td.textContent = text;
+        if (cls) td.className = cls;
+        tr.append(td);
+      }
+      tb.append(tr);
+    }
+    table.append(tb);
+    tw.append(table);
+    sec.append(h, tw);
+    wrap.append(sec);
+  }
+}
+
+const svg = document.getElementById("x1");
+drawDevice(svg);
+function setLayer(layer) {
+  document.body.dataset.layer = layer;
+  drawLabels(svg, layer);
+  document.getElementById("hint").textContent =
+    layer === "shift" ? "Hold SHIFT: coloured labels are the second layer." :
+    layer === "filter" ? "≡ lit: knobs 2–4 control the channel filter." :
+    "Coloured labels change when you switch layer.";
+}
+document.querySelectorAll('input[name="layer"]').forEach(i => i.addEventListener("change", () => setLayer(i.value)));
+setLayer("normal");
+drawTables();
+</script>

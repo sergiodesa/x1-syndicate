@@ -33,6 +33,22 @@ without admin rights. Starting the app again closes the copy that's running.
 
 ## Layout (each side controls its deck)
 
+![X1 MK3 layout for Syndicate](docs/x1-layout-normal.svg)
+
+<details>
+<summary>With SHIFT held, and with ≡ (filter) on</summary>
+
+![X1 MK3 layout with SHIFT held](docs/x1-layout-shift.svg)
+
+![X1 MK3 layout with the filter layer on](docs/x1-layout-filter.svg)
+
+</details>
+
+An interactive version with a layer switch is in [`docs/layout.html`](docs/layout.html)
+(open it in a browser). After changing the layout, regenerate the images with
+`node docs/render-diagram.mjs`.
+
+
 | Control | Normal | With SHIFT |
 |---|---|---|
 | Knobs 1–4 | Volume, EQ high / mid / low (≡ on: Volume, Filter, Resonance, Width) | Trim, FX macro 1–3 |
