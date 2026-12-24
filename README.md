@@ -72,8 +72,10 @@ it, so decks on SYNC play in time with the SC6000s. The window shows when
 Syndicate has joined ("1 Link peer") and what it's locked to; the X1's centre
 screen shows **LINK** when Syndicate is locked (outlined **LINK?** while
 waiting for Syndicate or a playing deck). If Syndicate's
-kick lands slightly off the players' (different audio latency), adjust
-**Offset** in milliseconds.
+kick lands slightly off the players' (different audio latency), turn **SHIFT +
+browse encoder** on the X1 while locked (1 ms per click, 5 ms turned fast; the
+centre screen shows the offset) or drag **Offset** in the window. The offset is
+remembered.
 
 ### Two X1s (decks 1–4)
 

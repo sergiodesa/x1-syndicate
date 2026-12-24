@@ -401,18 +401,20 @@ impl App {
                 dot(ui, c);
                 ui.label(t);
             });
-            let mut offset = self.settings.link_offset_ms;
-            let changed = ui
-                .add(egui::Slider::new(&mut offset, -50.0..=50.0).step_by(0.5).suffix(" ms").text("Offset"))
-                .on_hover_text("Shift Syndicate earlier (+) or later (-) if its kick lands off the players' kick (different audio latency).")
-                .changed();
-            if changed {
-                self.settings.link_offset_ms = offset;
+            // the X1 can change the offset too (SHIFT + browse encoder), so show the live value
+            let mut offset = service.link.offset_ms();
+            let max = crate::link::MAX_OFFSET_MS;
+            let response = ui
+                .add(egui::Slider::new(&mut offset, -max..=max).step_by(0.5).suffix(" ms").text("Offset"))
+                .on_hover_text("If Syndicate's kick lands before or after the players' kick (different audio delays), move it: + = Syndicate earlier. On the X1: SHIFT + browse encoder, 1 ms per click.");
+            if response.changed() {
                 service.link.set_offset_ms(offset);
             }
-            if ui.input(|i| i.pointer.any_released()) && changed {
+            if response.drag_stopped() || (response.changed() && !response.dragged()) {
+                self.settings.link_offset_ms = service.link.offset_ms();
                 self.settings.save();
             }
+            ui.label(RichText::new("Kicks flam? Turn SHIFT + browse on the X1 (or drag the slider) until they merge.").weak().small());
         } else {
             ui.label(RichText::new("When on, Syndicate follows the players' tempo and beat. Set Syndicate's clock to Ableton Link once.").weak());
         }

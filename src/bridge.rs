@@ -63,6 +63,7 @@ struct Ui {
     state: HashMap<String, f64>,         // our idea of switch / value states, by address
     sent_at: HashMap<String, Instant>,   // when we last set an address ourselves
     nudge_gen: HashMap<String, u64>,     // newest nudge per address
+    offset_shown: Option<Instant>,       // when the Link offset was last changed here
 }
 
 /// State shared by all X1 units: the OSC link to Syndicate and its feedback.
@@ -242,6 +243,13 @@ impl Bridge {
                 ui.sent_at.insert(addr.to_string(), Instant::now());
                 self.send(addr, vec![OscType::Float(new as f32)]);
             }
+            ("nudge", Event::Encoder(_, clicks)) if self.hub.link.enabled.load(Ordering::Relaxed) && self.hub.link.locked() => {
+                // with Link locked, a synced deck can't be nudged; shift the Link offset instead
+                let step = if clicks.abs() == 1 { 1.0 } else { 5.0 };
+                let ms = self.hub.link.adjust_offset_ms(*clicks as f64 * step);
+                ui.offset_shown = Some(Instant::now());
+                debug!("Link offset {ms:+.1} ms");
+            }
             ("nudge", Event::Encoder(_, clicks)) => {
                 // each click bends the tempo briefly, like touching a jog wheel
                 let gen = ui.nudge_gen.entry(addr.to_string()).or_insert(0);
@@ -363,6 +371,10 @@ impl Bridge {
                     reference: reference.as_ref(),
                     received: &received,
                     link: self.hub.link.enabled.load(Ordering::Relaxed).then(|| self.hub.link.peers() > 0 && self.hub.link.locked()),
+                    link_offset: ui
+                        .offset_shown
+                        .filter(|t| t.elapsed() < Duration::from_secs(2))
+                        .map(|_| self.hub.link.offset_ms()),
                 };
                 let fb = self.hub.feedback.lock().unwrap();
                 render::draw_all(&self.displays, &fb, &self.mapping, &view, self.decks);

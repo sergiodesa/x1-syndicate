@@ -17,6 +17,7 @@ use rusty_link::{AblLink, SessionState};
 use crate::beatmatch::Reference;
 
 const QUANTUM: f64 = 4.0;
+pub const MAX_OFFSET_MS: f64 = 200.0;
 const TICK: Duration = Duration::from_millis(10);
 /// Re-align the session beat when it drifts more than this (beats).
 const MAX_DRIFT: f64 = 0.004;
@@ -38,7 +39,20 @@ impl LinkSync {
         self.locked.load(Ordering::Relaxed)
     }
     pub fn set_offset_ms(&self, ms: f64) {
+        let ms = ms.clamp(-MAX_OFFSET_MS, MAX_OFFSET_MS);
         self.offset_us.store((ms * 1000.0).to_bits(), Ordering::Relaxed);
+    }
+    pub fn offset_ms(&self) -> f64 {
+        self.offset_us() / 1000.0
+    }
+    /// Change the offset (e.g. from the X1) and remember it.
+    pub fn adjust_offset_ms(&self, delta: f64) -> f64 {
+        let ms = ((self.offset_ms() + delta) * 10.0).round() / 10.0;
+        self.set_offset_ms(ms);
+        let mut settings = crate::settings::Settings::load();
+        settings.link_offset_ms = self.offset_ms();
+        settings.save();
+        self.offset_ms()
     }
     fn offset_us(&self) -> f64 {
         f64::from_bits(self.offset_us.load(Ordering::Relaxed))
