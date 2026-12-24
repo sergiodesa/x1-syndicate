@@ -73,6 +73,7 @@ struct Hub {
     received: Mutex<HashMap<String, Instant>>, // when each feedback address last arrived
     reference: Arc<Mutex<Option<Reference>>>,  // external player (StageLinQ), if found
     status: Arc<Status>,
+    link: Arc<LinkSync>,
     units: Mutex<Vec<Weak<Bridge>>>,
 }
 
@@ -361,6 +362,7 @@ impl Bridge {
                     picked: &ui.picked,
                     reference: reference.as_ref(),
                     received: &received,
+                    link: self.hub.link.enabled.load(Ordering::Relaxed).then(|| self.hub.link.peers() > 0 && self.hub.link.locked()),
                 };
                 let fb = self.hub.feedback.lock().unwrap();
                 render::draw_all(&self.displays, &fb, &self.mapping, &view, self.decks);
@@ -526,6 +528,7 @@ impl Service {
             received: Mutex::new(HashMap::new()),
             reference: self.reference.clone(),
             status: self.status.clone(),
+            link: self.link.clone(),
             units: Mutex::new(Vec::new()),
         });
         *self.hub.lock().unwrap() = Some(hub.clone());

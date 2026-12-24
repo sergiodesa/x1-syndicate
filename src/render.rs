@@ -41,6 +41,23 @@ pub struct View<'a> {
     pub reference: Option<&'a Reference>,
     /// When each feedback address last arrived (for extrapolating positions).
     pub received: &'a HashMap<String, Instant>,
+    /// Ableton Link sync, when switched on: Some(true) = Syndicate locked.
+    pub link: Option<bool>,
+}
+
+/// "LINK" badge: inverted when Syndicate is locked, outlined "LINK?" while waiting.
+fn link_badge(f: &mut Frame, view: &View, x: i32, y: i32) {
+    match view.link {
+        Some(true) => {
+            badge(f, x, y, "LINK", true);
+        }
+        Some(false) => {
+            let w = text_width("LINK?", SMALL) + 3;
+            rect(f, x, y, x + w - 1, y + 9, false);
+            text(f, "LINK?", SMALL, x + 2, y + 1, Alignment::Left);
+        }
+        None => {}
+    }
 }
 
 // ── feedback helpers ─────────────────────────────────────────────────────────
@@ -296,6 +313,7 @@ fn center_screen(fb: &Feedback, view: &View, decks: [u8; 2]) -> Frame {
     let mut f = Frame::default();
     let bpm = num(fb, "/header/bpm", 0);
     text(&mut f, "MASTER BPM", SMALL, W / 2, 1, Alignment::Center);
+    link_badge(&mut f, view, W - 30, 0);
     big_text(&mut f, &format!("{bpm:.2}"), W / 2, 12, Alignment::Center);
     // beat clock: four dots, the current beat filled
     let beat = num(fb, "/header/clock", 0) as i32;
@@ -325,6 +343,7 @@ fn beatmatch_screen(fb: &Feedback, view: &View, reference: &Reference) -> Frame 
     let mut f = Frame::default();
     let bpm = num(fb, "/header/bpm", 0);
     text(&mut f, "MASTER BPM", SMALL, 0, 1, Alignment::Left);
+    link_badge(&mut f, view, 60, 0);
     if view.shift {
         badge(&mut f, W - 30, 0, "SHIFT", true);
     }
@@ -402,10 +421,10 @@ mod tests {
         let knob_pos = HashMap::from([("r_knob3", 0.85)]);
         let picked = HashSet::new();
         let received = HashMap::new();
-        let eq = View { shift: false, layer: None, knob_pos: &knob_pos, picked: &picked, reference: None, received: &received };
-        let flt = View { shift: false, layer: Some("filter"), knob_pos: &knob_pos, picked: &picked, reference: None, received: &received };
+        let eq = View { shift: false, layer: None, knob_pos: &knob_pos, picked: &picked, reference: None, received: &received, link: Some(false) };
+        let flt = View { shift: false, layer: Some("filter"), knob_pos: &knob_pos, picked: &picked, reference: None, received: &received, link: None };
         let reference = Reference { label: "SC6000 D1".into(), bpm: 124.35, beat: 0.4, at: Instant::now() };
-        let synced = View { shift: true, layer: None, knob_pos: &knob_pos, picked: &picked, reference: Some(&reference), received: &received };
+        let synced = View { shift: true, layer: None, knob_pos: &knob_pos, picked: &picked, reference: Some(&reference), received: &received, link: Some(true) };
         let frames = vec![
             mixer_screen(&fb, &mapping, &eq, "l", 1),
             center_screen(&fb, &eq, [1, 2]),
