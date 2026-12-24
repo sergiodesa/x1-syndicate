@@ -104,7 +104,10 @@ struct App {
 }
 
 pub fn run(service: Arc<Service>, quit_requested: Arc<AtomicBool>, start_hidden: bool) {
+    let (service_for_fallback, quit_flag) = (service.clone(), quit_requested.clone());
     let options = eframe::NativeOptions {
+        #[cfg(windows)]
+        renderer: eframe::Renderer::Wgpu,
         viewport: egui::ViewportBuilder::default()
             .with_title(APP_NAME)
             .with_inner_size([400.0, 600.0])
@@ -181,7 +184,12 @@ pub fn run(service: Arc<Service>, quit_requested: Arc<AtomicBool>, start_hidden:
         }),
     );
     if let Err(e) = result {
-        log::error!("window failed: {e}");
+        // keep the controller working even if no window can be opened
+        log::error!("window failed: {e}; running without a window (quit from Task Manager or start the app again)");
+        while !quit_flag.load(Ordering::Relaxed) {
+            thread::sleep(Duration::from_millis(200));
+        }
+        service_for_fallback.stop();
     }
 }
 

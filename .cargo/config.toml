@@ -1,0 +1,4 @@
+# Link the Microsoft C/C++ runtime into the Windows .exe, so it runs without
+# the Visual C++ Redistributable installed (Ableton Link is C++).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

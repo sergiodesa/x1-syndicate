@@ -23,6 +23,8 @@ eframe = { version = "0.38", default-features = false, features = ["glow", "defa
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.52"
+# DirectX (wgpu) on Windows: works with drivers where OpenGL doesn't
+eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.build-dependencies]

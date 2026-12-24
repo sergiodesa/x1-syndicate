@@ -53,6 +53,12 @@ fn main() {
     let verbose = args.iter().any(|a| a == "--verbose");
     let hidden = args.iter().any(|a| a == "--hidden"); // started at login: tray only
     setup_logging(console, verbose);
+    // record crashes in the log (the Windows app has no console to show them)
+    std::panic::set_hook(Box::new(|info| {
+        let place = info.location().map(|l| format!(" at {}:{}", l.file(), l.line())).unwrap_or_default();
+        log::error!("crash: {info}{place}");
+        eprintln!("crash: {info}");
+    }));
     info!("X1 Syndicate {} starting", updater::VERSION);
 
     // Close an already running copy first: on Windows its files are locked,
