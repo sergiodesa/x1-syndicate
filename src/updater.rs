@@ -25,7 +25,7 @@ const EXE_NAME: &str = "X1 Syndicate.exe";
 
 /// Updating only makes sense for an installed release build.
 pub fn enabled() -> bool {
-    !cfg!(debug_assertions) && (cfg!(windows) || app_bundle().is_some())
+    !cfg!(debug_assertions) && (cfg!(windows) || app_bundle().is_some()) && !system::running_from_temporary_location()
 }
 
 fn parse(version: &str) -> (u64, u64, u64) {

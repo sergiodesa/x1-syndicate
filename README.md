@@ -16,14 +16,14 @@ written in Rust.
    The tray icon turns red and names it when it's running.
 3. **Syndicate → Settings → OSC:** turn OSC input on (port 9090), feedback on
    (127.0.0.1:9096), and under **SUBSCRIPTIONS** enable every subscription.
-4. Download the latest release and start **X1 Syndicate**. It sits in the
-   system tray / menu bar:
+4. Download the latest release and start **X1 Syndicate** (on macOS, move it
+   to Applications first). A small window shows the X1, Syndicate and Denon
+   player connections, the beatmatching view, sync, **Swap decks**, **Start at
+   login**, updates and **Quit**. Closing the window keeps the app running in
+   the system tray / menu bar; click the icon to open it again. The icon's dot:
    - green: X1 and Syndicate connected
    - orange: waiting for the X1 or for Syndicate feedback
    - red: an NI service is blocking the screens
-
-   The menu has **Open settings folder**, **Start at login**, updates and
-   **Quit**.
 
 **Updates are automatic.** At startup the app installs a newer release by
 itself; while running it only offers **Update to … (restart)** in the menu, so
@@ -61,6 +61,17 @@ An interactive version with a layer switch is in [`docs/layout.html`](docs/layou
 | CUE / REV | Cue, Backspin | Slip cue |
 | PLAY / SYNC | Play/Pause, Sync | Tempo master |
 | ≡ | Toggle knobs between EQ and FILTER (lit = filter) | Match master BPM to the SC6000 |
+
+### Syncing Syndicate to the players (Ableton Link)
+
+Turn on **Lock Syndicate to the Denon players** in the window and set
+Syndicate's clock to **Ableton Link** once. The app then runs a Link session
+that follows the playing player deck (its sync master, or else the first
+playing deck): tempo and beat, with bars aligned. Syndicate's engine locks to
+it, so decks on SYNC play in time with the SC6000s. The window shows when
+Syndicate has joined ("1 Link peer") and what it's locked to. If Syndicate's
+kick lands slightly off the players' (different audio latency), adjust
+**Offset** in milliseconds.
 
 ### Two X1s (decks 1–4)
 
@@ -108,13 +119,22 @@ Each control has a `type` (`trigger`, `momentary`, `toggle`, `step`, `value`,
 the SHIFT layer or `filter+` for the ≡ layer. Delete the file to get the
 defaults back. Restart the app after editing.
 
+## Licence
+
+X1 Syndicate is free software under the [GNU General Public License v2.0 or
+later](LICENSE). It uses [Ableton Link](https://www.ableton.com/link/) (GPL)
+through [rusty_link](https://github.com/anzbert/rusty_link).
+
 ## Building
 
 ```
 cargo run -- --console --verbose     # run with the log in the terminal
 cargo test                           # also writes target/screens.pgm, a preview of all screens
 cargo build --release
+cargo run --example link_probe       # joins the Link session and prints its tempo / beat
 ```
+
+Building needs CMake and a C++ compiler (for Ableton Link).
 
 Pushing to `main` builds the Windows and macOS (universal) apps with GitHub
 Actions; pushing a `v*` tag publishes them as a release.

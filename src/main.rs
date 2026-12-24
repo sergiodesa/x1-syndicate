@@ -10,14 +10,16 @@
 mod beatmatch;
 mod bridge;
 mod display;
+mod gui;
 mod hardware;
+mod link;
 mod mapping;
 mod paths;
 mod render;
+mod settings;
 mod single;
 mod stagelinq;
 mod system;
-mod tray;
 mod updater;
 
 use std::fs::OpenOptions;
@@ -49,6 +51,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let console = args.iter().any(|a| a == "--console");
     let verbose = args.iter().any(|a| a == "--verbose");
+    let hidden = args.iter().any(|a| a == "--hidden"); // started at login: tray only
     setup_logging(console, verbose);
     info!("X1 Syndicate {} starting", updater::VERSION);
 
@@ -85,6 +88,6 @@ fn main() {
         }
         service.stop();
     } else {
-        tray::run(service, quit_requested);
+        gui::run(service, quit_requested, hidden);
     }
 }

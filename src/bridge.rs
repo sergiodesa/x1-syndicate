@@ -17,7 +17,9 @@ use log::{debug, error, info, warn};
 use rosc::{OscMessage, OscPacket, OscType};
 use serde_json::Value;
 
-use crate::beatmatch::Reference;
+use crate::beatmatch::{self, Reference};
+use crate::link::{self, LinkSync};
+use crate::settings::Settings;
 use crate::display::Displays;
 use crate::hardware::{self, Event, Output};
 use crate::mapping::{self, Control, Mapping};
@@ -472,20 +474,36 @@ pub struct Service {
     pub reference: Arc<Mutex<Option<Reference>>>,
     /// Denon / Engine DJ players found on the network.
     pub players: Arc<Players>,
+    /// Ableton Link session that Syndicate can follow (see link.rs).
+    pub link: Arc<LinkSync>,
     stop: Arc<AtomicBool>,
     running: Arc<Mutex<HashMap<String, Running>>>,
     threads: Mutex<Vec<JoinHandle<()>>>,
+    hub: Mutex<Option<Arc<Hub>>>,
+}
+
+/// Live beatmatching numbers for the window.
+pub struct BeatView {
+    pub player: Option<Reference>,
+    pub master_bpm: Option<f64>,
+    /// Syndicate ahead (+) / behind (-) the player, in beats.
+    pub phase_offset: Option<f64>,
 }
 
 impl Service {
     pub fn start(mapping_path: PathBuf) -> Arc<Service> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let reference = Arc::new(Mutex::new(None));
+        let settings = Settings::load();
         let service = Arc::new(Service {
             status: Arc::new(Status::default()),
-            reference: Arc::new(Mutex::new(None)),
+            link: link::start(reference.clone(), settings.link_sync, settings.link_offset_ms, stop.clone()),
+            reference,
             players: Arc::new(Players::default()),
-            stop: Arc::new(AtomicBool::new(false)),
+            stop,
             running: Arc::new(Mutex::new(HashMap::new())),
             threads: Mutex::new(Vec::new()),
+            hub: Mutex::new(None),
         });
         stagelinq::start(service.players.clone(), service.reference.clone(), service.stop.clone());
         let s = service.clone();
@@ -510,6 +528,7 @@ impl Service {
             status: self.status.clone(),
             units: Mutex::new(Vec::new()),
         });
+        *self.hub.lock().unwrap() = Some(hub.clone());
         // Syndicate's feedback port, shared by every unit
         let fb_port = base.osc.feedback_port;
         {
@@ -637,6 +656,44 @@ impl Service {
             r.stop.store(true, Ordering::Relaxed); // the supervisor restarts them on the new decks
         }
         info!("swapped X1 deck assignments");
+    }
+
+    /// Which deck pairs are connected, e.g. [[1, 2], [3, 4]].
+    pub fn connected_decks(&self) -> Vec<[u8; 2]> {
+        let mut pairs: Vec<[u8; 2]> = self
+            .running
+            .lock()
+            .unwrap()
+            .values()
+            .map(|r| if r.pair == 0 { [1, 2] } else { [3, 4] })
+            .collect();
+        pairs.sort();
+        pairs
+    }
+
+    pub fn beat_view(&self) -> BeatView {
+        let player = self.reference.lock().unwrap().clone();
+        let hub = self.hub.lock().unwrap().clone();
+        let (mut master_bpm, mut phase_offset) = (None, None);
+        if let Some(hub) = hub {
+            let fb = hub.feedback.lock().unwrap();
+            master_bpm = fb.get("/syndicate/header/bpm").and_then(|a| a.first()).and_then(as_f64);
+            if let Some(p) = &player {
+                let received = hub.received.lock().unwrap();
+                phase_offset = beatmatch::syndicate_phase(&fb, &received)
+                    .map(|(phase, _)| beatmatch::phase_offset(phase, p.phase_now()));
+            }
+        }
+        BeatView { player, master_bpm, phase_offset }
+    }
+
+    /// Set Syndicate's master BPM to the player's.
+    pub fn match_bpm(&self) {
+        let bpm = self.reference.lock().unwrap().as_ref().map(|r| (r.bpm * 100.0).round() / 100.0);
+        if let (Some(bpm), Some(hub)) = (bpm, self.hub.lock().unwrap().clone()) {
+            hub.send("/Syndicate/Header/BPM", vec![OscType::Float(bpm as f32)]);
+            info!("matched master BPM to {bpm:.2}");
+        }
     }
 
     pub fn unit_count(&self) -> usize {

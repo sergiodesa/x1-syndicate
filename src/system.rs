@@ -33,16 +33,27 @@ mod autostart {
     const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
     pub fn enabled() -> bool {
+        target_value().is_some()
+    }
+
+    fn target_value() -> Option<String> {
         RegKey::predef(HKEY_CURRENT_USER)
             .open_subkey_with_flags(RUN_KEY, KEY_READ)
             .and_then(|k| k.get_value::<String, _>(APP_NAME))
-            .is_ok()
+            .ok()
+    }
+
+    pub fn target() -> Option<std::path::PathBuf> {
+        let v = target_value()?;
+        let v = v.trim();
+        let path = if let Some(rest) = v.strip_prefix('"') { rest.split('"').next()? } else { v.split(" --").next()? };
+        Some(std::path::PathBuf::from(path))
     }
 
     pub fn set(enabled: bool, exe: &std::path::Path) {
         if let Ok(key) = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE) {
             let _ = if enabled {
-                key.set_value(APP_NAME, &format!("\"{}\"", exe.display()))
+                key.set_value(APP_NAME, &format!("\"{}\" --hidden", exe.display()))
             } else {
                 key.delete_value(APP_NAME)
             };
@@ -62,6 +73,13 @@ mod autostart {
         agent().exists()
     }
 
+    pub fn target() -> Option<PathBuf> {
+        let text = std::fs::read_to_string(agent()).ok()?;
+        let start = text.find("<array><string>")? + "<array><string>".len();
+        let end = text[start..].find("</string>")? + start;
+        Some(PathBuf::from(&text[start..end]))
+    }
+
     pub fn set(enabled: bool, exe: &Path) {
         let path = agent();
         if !enabled {
@@ -76,7 +94,7 @@ mod autostart {
              <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
              <plist version=\"1.0\"><dict>\n\
              <key>Label</key><string>com.x1syndicate.bridge</string>\n\
-             <key>ProgramArguments</key><array><string>{}</string></array>\n\
+             <key>ProgramArguments</key><array><string>{}</string><string>--hidden</string></array>\n\
              <key>RunAtLoad</key><true/>\n\
              </dict></plist>\n",
             exe.display()
@@ -90,11 +108,25 @@ mod autostart {
     pub fn enabled() -> bool {
         false
     }
+    pub fn target() -> Option<std::path::PathBuf> {
+        None
+    }
     pub fn set(_enabled: bool, _exe: &std::path::Path) {}
 }
 
 pub fn autostart_enabled() -> bool {
     autostart::enabled()
+}
+
+/// macOS runs apps opened straight from Downloads from a temporary, randomised
+/// copy ("App Translocation"); a login item or update pointing there breaks.
+pub fn running_from_temporary_location() -> bool {
+    cfg!(target_os = "macos") && exe_path().to_string_lossy().contains("/AppTranslocation/")
+}
+
+/// Whether the program the login item starts still exists.
+pub fn autostart_target_exists() -> bool {
+    autostart::target().is_none_or(|p| p.exists())
 }
 
 pub fn set_autostart(enabled: bool, exe: &Path) {
