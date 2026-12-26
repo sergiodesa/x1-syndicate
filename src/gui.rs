@@ -431,7 +431,7 @@ impl App {
             let peers = service.link.peers();
             let (c, t) = match (peers, service.link.locked()) {
                 (0, _) => (AMBER, "Waiting for Syndicate: set its clock to Ableton Link".to_string()),
-                (_, false) => (AMBER, "Syndicate joined; play a deck on a Denon player".to_string()),
+                (_, false) => (AMBER, "Syndicate leads: no player deck is MASTER and playing".to_string()),
                 (n, true) => (GREEN, format!("Locked to {} ({n} Link peer{})", view.player.as_ref().map(|p| p.label.as_str()).unwrap_or("player"), if n == 1 { "" } else { "s" })),
             };
             ui.horizontal(|ui| {
@@ -440,7 +440,7 @@ impl App {
             });
             ui.label(RichText::new("Kicks flam? Turn SHIFT + browse on the X1 (or the Latency offset above) until they merge.").weak().small());
         } else {
-            ui.label(RichText::new("When on, Syndicate follows the players' tempo and beat. Set Syndicate's clock to Ableton Link once.").weak());
+            ui.label(RichText::new("When on, Syndicate follows a player deck that is playing and set to MASTER; otherwise it keeps its own tempo. Set Syndicate's clock to Ableton Link once.").weak());
         }
 
         // ── X1 units ──

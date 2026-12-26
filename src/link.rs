@@ -83,8 +83,11 @@ pub fn start(reference: Arc<Mutex<Option<Reference>>>, enabled: bool, offset_ms:
                 s.peers.store(if enabled { link.num_peers() } else { 0 }, Ordering::Relaxed);
                 let current = reference.lock().unwrap().clone();
                 let locked = enabled && current.is_some();
-                if s.locked.swap(locked, Ordering::Relaxed) != locked && locked {
-                    info!("Link following {}", current.as_ref().map(|r| r.label.as_str()).unwrap_or(""));
+                if s.locked.swap(locked, Ordering::Relaxed) != locked && enabled {
+                    match &current {
+                        Some(r) => info!("Link following {}", r.label),
+                        None => info!("Link: no player deck is MASTER and playing; Syndicate keeps its own tempo"),
+                    }
                 }
                 if let (true, Some(r)) = (locked, current) {
                     let now = link.clock_micros();

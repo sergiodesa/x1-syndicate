@@ -491,6 +491,8 @@ pub struct Service {
     pub players: Arc<Players>,
     /// Ableton Link session that Syndicate can follow (see link.rs).
     pub link: Arc<LinkSync>,
+    /// The player deck Syndicate follows over Link (playing and MASTER), if any.
+    link_reference: Arc<Mutex<Option<Reference>>>,
     stop: Arc<AtomicBool>,
     running: Arc<Mutex<HashMap<String, Running>>>,
     threads: Mutex<Vec<JoinHandle<()>>>,
@@ -509,10 +511,12 @@ impl Service {
     pub fn start(mapping_path: PathBuf) -> Arc<Service> {
         let stop = Arc::new(AtomicBool::new(false));
         let reference = Arc::new(Mutex::new(None));
+        let link_reference = Arc::new(Mutex::new(None));
         let settings = Settings::load();
         let service = Arc::new(Service {
             status: Arc::new(Status::default()),
-            link: link::start(reference.clone(), settings.link_sync, settings.link_offset_ms, stop.clone()),
+            link: link::start(link_reference.clone(), settings.link_sync, settings.link_offset_ms, stop.clone()),
+            link_reference,
             reference,
             players: Arc::new(Players::default()),
             stop,
@@ -520,7 +524,12 @@ impl Service {
             threads: Mutex::new(Vec::new()),
             hub: Mutex::new(None),
         });
-        stagelinq::start(service.players.clone(), service.reference.clone(), service.stop.clone());
+        stagelinq::start(
+            service.players.clone(),
+            service.reference.clone(),
+            service.link_reference.clone(),
+            service.stop.clone(),
+        );
         let s = service.clone();
         let handle = thread::Builder::new()
             .name("units".into())

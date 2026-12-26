@@ -84,6 +84,18 @@ impl Players {
         best.map(|(_, r)| r)
     }
 
+    /// The deck Syndicate follows over Link: a playing deck set to MASTER.
+    /// None (Syndicate keeps its own tempo) while no player deck is master and playing,
+    /// e.g. when a track is only loaded and its tempo is being matched by hand.
+    pub fn master_reference(&self) -> Option<Reference> {
+        self.reference().filter(|_| self.master_playing())
+    }
+
+    fn master_playing(&self) -> bool {
+        let players = self.players.lock().unwrap();
+        players.values().any(|p| p.decks.iter().any(|d| d.playing && d.master && d.beat.is_some() && d.bpm > 0.0))
+    }
+
     fn update(&self, ip: IpAddr, f: impl FnOnce(&mut Player)) {
         if let Some(p) = self.players.lock().unwrap().get_mut(&ip) {
             f(p);
@@ -245,7 +257,14 @@ fn discovery_socket() -> io::Result<UdpSocket> {
 }
 
 /// Run the StageLinQ client in background threads until `stop` is set.
-pub fn start(players: Arc<Players>, reference: Arc<Mutex<Option<Reference>>>, stop: Arc<AtomicBool>) {
+/// `reference`: the deck to compare against on screen (any playing deck, master
+/// preferred). `link_reference`: the deck Syndicate follows (playing and MASTER).
+pub fn start(
+    players: Arc<Players>,
+    reference: Arc<Mutex<Option<Reference>>>,
+    link_reference: Arc<Mutex<Option<Reference>>>,
+    stop: Arc<AtomicBool>,
+) {
     let token = new_token();
     // announce ourselves every second (and say goodbye on exit)
     {
@@ -285,9 +304,11 @@ pub fn start(players: Arc<Players>, reference: Arc<Mutex<Option<Reference>>>, st
                     following = label;
                 }
                 *reference.lock().unwrap() = now;
+                *link_reference.lock().unwrap() = players.master_reference();
                 thread::sleep(Duration::from_millis(20));
             }
             *reference.lock().unwrap() = None;
+            *link_reference.lock().unwrap() = None;
         });
     }
     // listen for players
@@ -583,5 +604,19 @@ mod tests {
         let r = players.reference().unwrap();
         assert_eq!(r.label, "P1 D2");
         assert_eq!(r.bpm, 126.5);
+        assert_eq!(players.master_reference().unwrap().label, "P1 D2");
+    }
+
+    #[test]
+    fn syndicate_leads_without_a_playing_master() {
+        let players = Players::default();
+        let now = Instant::now();
+        let mut p = Player { name: "P1".into(), ..Default::default() };
+        // master deck stopped, another deck playing (e.g. being matched by hand)
+        p.decks[0] = Deck { playing: false, master: true, bpm: 124.0, beat: Some((10.0, now)) };
+        p.decks[1] = Deck { playing: true, master: false, bpm: 126.5, beat: Some((3.0, now)) };
+        players.players.lock().unwrap().insert(IpAddr::from([10, 0, 0, 2]), p);
+        assert!(players.reference().is_some(), "still shown on screen");
+        assert!(players.master_reference().is_none(), "but Syndicate is not made to follow it");
     }
 }
