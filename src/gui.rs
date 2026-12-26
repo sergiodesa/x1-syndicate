@@ -376,6 +376,20 @@ impl App {
                     ui.end_row();
                 });
                 phase_meter(ui, view.phase_offset);
+                // latency between the players' sound and Syndicate's, so "in phase" on the
+                // meter means the kicks land together in the room
+                let mut offset = service.link.offset_ms();
+                let max = crate::link::MAX_OFFSET_MS;
+                let response = ui
+                    .add(egui::Slider::new(&mut offset, -max..=max).step_by(0.5).suffix(" ms").text("Latency offset"))
+                    .on_hover_text("When the kicks sound together but the meter isn't centred, move this until it is. + = Syndicate's sound arrives later than the players'.");
+                if response.changed() {
+                    service.link.set_offset_ms(offset);
+                }
+                if response.drag_stopped() || (response.changed() && !response.dragged()) {
+                    self.settings.link_offset_ms = service.link.offset_ms();
+                    self.settings.save();
+                }
                 if ui.button("Match Syndicate's BPM").clicked() {
                     service.match_bpm();
                 }
@@ -401,20 +415,7 @@ impl App {
                 dot(ui, c);
                 ui.label(t);
             });
-            // the X1 can change the offset too (SHIFT + browse encoder), so show the live value
-            let mut offset = service.link.offset_ms();
-            let max = crate::link::MAX_OFFSET_MS;
-            let response = ui
-                .add(egui::Slider::new(&mut offset, -max..=max).step_by(0.5).suffix(" ms").text("Offset"))
-                .on_hover_text("If Syndicate's kick lands before or after the players' kick (different audio delays), move it: + = Syndicate earlier. On the X1: SHIFT + browse encoder, 1 ms per click.");
-            if response.changed() {
-                service.link.set_offset_ms(offset);
-            }
-            if response.drag_stopped() || (response.changed() && !response.dragged()) {
-                self.settings.link_offset_ms = service.link.offset_ms();
-                self.settings.save();
-            }
-            ui.label(RichText::new("Kicks flam? Turn SHIFT + browse on the X1 (or drag the slider) until they merge.").weak().small());
+            ui.label(RichText::new("Kicks flam? Turn SHIFT + browse on the X1 (or the Latency offset above) until they merge.").weak().small());
         } else {
             ui.label(RichText::new("When on, Syndicate follows the players' tempo and beat. Set Syndicate's clock to Ableton Link once.").weak());
         }

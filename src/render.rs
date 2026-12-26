@@ -45,6 +45,8 @@ pub struct View<'a> {
     pub link: Option<bool>,
     /// Shown for a moment while the Link offset is being adjusted (ms).
     pub link_offset: Option<f64>,
+    /// Latency offset applied to the phase meter (ms, + = Syndicate heard later).
+    pub latency_ms: f64,
 }
 
 /// "LINK" badge: inverted when Syndicate is locked, outlined "LINK?" while waiting.
@@ -365,7 +367,7 @@ fn beatmatch_screen(fb: &Feedback, view: &View, reference: &Reference) -> Frame 
             let _ = Line::new(Point::new(mid, y0 - 2), Point::new(mid, y1 + 2))
                 .into_styled(PrimitiveStyle::with_stroke(ON, 1))
                 .draw(&mut f);
-            let offset = beatmatch::phase_offset(phase, reference.phase_now());
+            let offset = beatmatch::audible_offset(phase, reference.phase_now(), view.latency_ms, reference.bpm);
             if offset.abs() < 0.02 {
                 rect(&mut f, mid - 6, y0 + 2, mid + 6, y1 - 2, true); // in phase
             } else {
@@ -426,10 +428,10 @@ mod tests {
         let knob_pos = HashMap::from([("r_knob3", 0.85)]);
         let picked = HashSet::new();
         let received = HashMap::new();
-        let eq = View { shift: false, layer: None, knob_pos: &knob_pos, picked: &picked, reference: None, received: &received, link: Some(false), link_offset: None };
-        let flt = View { shift: false, layer: Some("filter"), knob_pos: &knob_pos, picked: &picked, reference: None, received: &received, link: None, link_offset: None };
+        let eq = View { shift: false, layer: None, knob_pos: &knob_pos, picked: &picked, reference: None, received: &received, link: Some(false), link_offset: None, latency_ms: 0.0 };
+        let flt = View { shift: false, layer: Some("filter"), knob_pos: &knob_pos, picked: &picked, reference: None, received: &received, link: None, link_offset: None, latency_ms: 0.0 };
         let reference = Reference { label: "SC6000 D1".into(), bpm: 124.35, beat: 0.4, at: Instant::now() };
-        let synced = View { shift: true, layer: None, knob_pos: &knob_pos, picked: &picked, reference: Some(&reference), received: &received, link: Some(true), link_offset: Some(12.0) };
+        let synced = View { shift: true, layer: None, knob_pos: &knob_pos, picked: &picked, reference: Some(&reference), received: &received, link: Some(true), link_offset: Some(12.0), latency_ms: 0.0 };
         let frames = vec![
             mixer_screen(&fb, &mapping, &eq, "l", 1),
             center_screen(&fb, &eq, [1, 2]),

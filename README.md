@@ -95,7 +95,12 @@ the players' switch (Wi-Fi may or may not carry StageLinQ).
 
 While a player deck is playing, the top centre screen shows its BPM next to
 Syndicate's master BPM, the difference, and a **phase meter** (marker right of
-centre = Syndicate ahead, a filled block = in phase). It follows the player's
+centre = Syndicate ahead, a filled block = in phase).
+
+The players and Syndicate reach your ears with different delays (USB audio,
+the mixer, the network). Set **Latency offset** in the window once: when the
+kicks sound together, move it until the meter is centred. From then on a
+centred meter means the kicks land together in the room. It follows the player's
 sync-master deck, or else the first playing deck.
 
 Leave Syndicate's decks on SYNC so they follow the master tempo, then:

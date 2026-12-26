@@ -375,6 +375,7 @@ impl Bridge {
                         .offset_shown
                         .filter(|t| t.elapsed() < Duration::from_secs(2))
                         .map(|_| self.hub.link.offset_ms()),
+                    latency_ms: self.hub.link.offset_ms(),
                 };
                 let fb = self.hub.feedback.lock().unwrap();
                 render::draw_all(&self.displays, &fb, &self.mapping, &view, self.decks);
@@ -696,7 +697,7 @@ impl Service {
             if let Some(p) = &player {
                 let received = hub.received.lock().unwrap();
                 phase_offset = beatmatch::syndicate_phase(&fb, &received)
-                    .map(|(phase, _)| beatmatch::phase_offset(phase, p.phase_now()));
+                    .map(|(phase, _)| beatmatch::audible_offset(phase, p.phase_now(), self.link.offset_ms(), p.bpm));
             }
         }
         BeatView { player, master_bpm, phase_offset }

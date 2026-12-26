@@ -51,9 +51,22 @@ pub fn phase_offset(syndicate: f64, reference: f64) -> f64 {
     (syndicate - reference + 0.5).rem_euclid(1.0) - 0.5
 }
 
+/// The phase offset as heard: Syndicate's sound reaches you `latency_ms` later
+/// than the player's (+), so it must run that much ahead to sound together.
+/// Zero means the kicks land together in the room.
+pub fn audible_offset(syndicate: f64, reference: f64, latency_ms: f64, bpm: f64) -> f64 {
+    phase_offset(syndicate - latency_ms / 1000.0 * bpm / 60.0, reference)
+}
+
 #[cfg(test)]
 mod tests {
     use super::phase_offset;
+
+    #[test]
+    fn latency_moves_the_centre() {
+        // at 120 BPM, 50 ms = 0.1 beat: Syndicate 0.1 beat ahead sounds together
+        assert!(super::audible_offset(0.6, 0.5, 50.0, 120.0).abs() < 1e-9);
+    }
 
     #[test]
     fn offsets_wrap_to_half_a_beat() {
