@@ -103,11 +103,26 @@ struct App {
     screenshot: Option<String>, // dev aid: X1_SCREENSHOT=<file.ppm> saves the window once
 }
 
-pub fn run(service: Arc<Service>, quit_requested: Arc<AtomicBool>, start_hidden: bool) {
+/// On Windows the window draws with DirectX 12 only: probing Vulkan can load a
+/// broken graphics driver (e.g. a missing iqvk64.dll) and stop the app.
+#[cfg(windows)]
+fn windows_wgpu_options() -> eframe::egui_wgpu::WgpuConfiguration {
+    let mut options = eframe::egui_wgpu::WgpuConfiguration::default();
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_setup {
+        setup.instance_descriptor.backends = eframe::egui_wgpu::wgpu::Backends::DX12;
+    }
+    options
+}
+
+pub fn run(service: Arc<Service>, quit_requested: Arc<AtomicBool>, start_hidden: bool, force_opengl: bool) {
     let (service_for_fallback, quit_flag) = (service.clone(), quit_requested.clone());
+    let use_directx = cfg!(windows) && !force_opengl;
+    log::info!("opening the window ({})", if use_directx { "DirectX 12" } else { "OpenGL" });
     let options = eframe::NativeOptions {
         #[cfg(windows)]
-        renderer: eframe::Renderer::Wgpu,
+        renderer: if use_directx { eframe::Renderer::Wgpu } else { eframe::Renderer::Glow },
+        #[cfg(windows)]
+        wgpu_options: windows_wgpu_options(),
         viewport: egui::ViewportBuilder::default()
             .with_title(APP_NAME)
             .with_inner_size([400.0, 600.0])
@@ -184,6 +199,14 @@ pub fn run(service: Arc<Service>, quit_requested: Arc<AtomicBool>, start_hidden:
         }),
     );
     if let Err(e) = result {
+        // DirectX 12 not available: start again with OpenGL (a window can only be
+        // created once per process)
+        if use_directx {
+            log::error!("DirectX window failed: {e}; restarting with OpenGL");
+            service_for_fallback.stop();
+            let _ = system::spawn_detached(&system::exe_path(), &["--opengl"]);
+            return;
+        }
         // keep the controller working even if no window can be opened
         log::error!("window failed: {e}; running without a window (quit from Task Manager or start the app again)");
         while !quit_flag.load(Ordering::Relaxed) {

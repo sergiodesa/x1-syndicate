@@ -52,6 +52,7 @@ fn main() {
     let console = args.iter().any(|a| a == "--console");
     let verbose = args.iter().any(|a| a == "--verbose");
     let hidden = args.iter().any(|a| a == "--hidden"); // started at login: tray only
+    let opengl = args.iter().any(|a| a == "--opengl"); // DirectX failed on this PC
     setup_logging(console, verbose);
     // record crashes in the log (the Windows app has no console to show them)
     std::panic::set_hook(Box::new(|info| {
@@ -94,6 +95,6 @@ fn main() {
         }
         service.stop();
     } else {
-        gui::run(service, quit_requested, hidden);
+        gui::run(service, quit_requested, hidden, opengl);
     }
 }
